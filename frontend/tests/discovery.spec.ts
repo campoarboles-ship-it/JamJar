@@ -1,0 +1,47 @@
+import {test,expect} from '@playwright/test';
+test.use({launchOptions:{executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args:['--disable-crashpad','--disable-crash-reporter']}});
+test.beforeEach(async({page})=>{await page.goto('http://127.0.0.1:5173/?demo=1');await page.evaluate(()=>localStorage.clear());await page.reload()});
+test('discovery annotation, save, moodboard and persistence',async({page})=>{
+ await page.getByRole('button',{name:'Late-night jazz',exact:true}).click();
+ await page.getByRole('radio',{name:'5 ideas',exact:true}).check();
+ await page.getByRole('button',{name:'Explore sounds',exact:false}).click();
+ await expect(page.locator('article')).toHaveCount(3);
+ const annotation=page.getByLabel('What do you like about this?').first();
+ await annotation.fill('I love the warm guitar rhythm and soft piano.');
+ await page.getByRole('button',{name:'Save to Moodboard',exact:true}).first().click();
+ await expect(page.getByRole('button',{name:'✓ Saved',exact:true}).first()).toBeVisible();
+ await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
+ await expect(page.getByText('I love the warm guitar rhythm and soft piano.',{exact:true})).toBeVisible();
+ await page.reload();
+ await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
+ await expect(page.getByText('I love the warm guitar rhythm and soft piano.',{exact:true})).toBeVisible();
+ const boardAnnotation=page.getByLabel('What do you like about this?').first();
+ await boardAnnotation.fill('Keep the warm guitar, but not the drums.');
+ await page.locator('nav').getByRole('button',{name:/Sound Discovery/}).click();
+ await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
+ await expect(page.locator('textarea').first()).toHaveValue('Keep the warm guitar, but not the drums.');
+});
+test('remove, multi-select, combine preparation and playback',async({page})=>{
+ await page.route(/\/api\/combinations\/prepare\//,r=>r.fulfill({json:{layers:[]}}));
+ await page.getByRole('radio',{name:'5 ideas',exact:true}).check();
+ await page.getByLabel('Your creative brief').fill('A warm creative sketch');
+ await page.getByRole('button',{name:'Explore sounds',exact:false}).click();
+ await page.getByRole('button',{name:'Save to Moodboard',exact:true}).nth(0).click();
+ await page.getByRole('button',{name:'Save to Moodboard',exact:true}).nth(1).click();
+ await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
+ await expect(page.locator('article')).toHaveCount(2);
+ await page.getByRole('checkbox').nth(0).check();
+ await page.getByRole('checkbox').nth(1).check();
+ await expect(page.locator('.selection-status')).toContainText('2 sounds selected');
+ await page.getByRole('button',{name:'Combine selected sounds',exact:false}).click();
+ await expect(page.getByRole('heading',{name:'Build your combination'})).toBeVisible();
+ await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
+ await page.getByRole('button',{name:'Remove',exact:true}).first().click();
+ await expect(page.locator('article')).toHaveCount(1);
+ await page.locator('nav').getByRole('button',{name:/Sound Discovery/}).click();
+ await page.getByRole('button',{name:'Play Somewhere after dark',exact:true}).click();
+ await expect.poll(()=>page.locator('audio').evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(.2);
+});
+test.beforeEach(async({page})=>{
+ await page.route(/\/api\/references\/[^/]+\/preparation(?:\?|$)/,r=>r.fulfill({json:{status:'completed',cached:true}}));
+});

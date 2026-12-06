@@ -1,0 +1,28 @@
+{
+  "source": "experiments/open_vocab/input/generated_jazz_trio.wav",
+  "source_sha256": "4ad6d2426281afc592052aa67926cf1a0c5615b91ab31d875f0e2726b03bb580",
+  "model": "experiments/sam_audio/models/sam-audio-small-fp16",
+  "sample_rate": 48000,
+  "model_load_seconds": 0.119,
+  "results": [
+    {
+      "prompt": "saxophone",
+      "target": "experiments/sam_audio/runs/jazz_trio/saxophone/target.wav",
+      "residual": "experiments/sam_audio/runs/jazz_trio/saxophone/residual.wav",
+      "inference_seconds": 31.574,
+      "peak_rss_mb": 2692.9
+    },
+    {
+      "prompt": "flute",
+      "target": "experiments/sam_audio/runs/jazz_trio/flute/target.wav",
+      "residual": "experiments/sam_audio/runs/jazz_trio/flute/residual.wav",
+      "inference_seconds": 14.054,
+      "peak_rss_mb": 2692.9
+    }
+  ],
+  "notes": [
+    "MLX execution on Apple Metal",
+    "Original source was not modified",
+    "Residual is the model's complementary output, not a guaranteed perfect null"
+  ]
+}

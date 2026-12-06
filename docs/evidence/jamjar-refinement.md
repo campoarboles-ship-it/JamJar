@@ -1,0 +1,7 @@
+# JamJar Milestone 1 refinement
+
+User-approved brand: JamJar, tagline “unseal your sound.” Supplied PNG retained unchanged at frontend/public/brand/jamjar-logo.png, including its original light background and proportions. The same image is referenced as the favicon. UI accent palette uses plum #750b50, magenta #ac439f, pink #d56d8b and coral #ed784e over the existing charcoal shell. The SonicAI screenshot was layout inspiration for the prompt panel only.
+
+Creative Brief now opens first. Prompt is editable with the requested placeholder and an example-fill action. Reference choices are 5, 10, 20 or explicitly labelled 2-reference dev/demo. Explore sounds snapshots prompt/count into in-memory React state, then opens Sound Discovery. Two-reference mode shows two existing fixtures; other counts show the three available fixtures while displaying the requested count. The UI explicitly says these were not generated from the prompt. Draft survives navigation in this session but resets on reload.
+
+Validation: npm --prefix frontend run build passed. Installed Chrome Playwright test passed, exercising prompt submission, empty input guard, state handoff, playback progress, pause, track switching, mobile horizontal overflow, future-page navigation and 2-reference mode. Logo SHA-256 matches supplied source. Desktop/mobile screenshots visually inspected. No paid API calls, model processing or Milestone 2 features were added.

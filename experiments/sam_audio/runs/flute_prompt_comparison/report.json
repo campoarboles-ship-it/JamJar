@@ -1,0 +1,63 @@
+{
+  "baseline_sha256": {
+    "experiments/open_vocab/input/generated_jazz_trio.wav": "4ad6d2426281afc592052aa67926cf1a0c5615b91ab31d875f0e2726b03bb580",
+    "experiments/sam_audio/runs/jazz_trio/saxophone/target.wav": "4b24a885d4738eb0370767402805c53de1321d63099e019ac440f2eaf8c3e05e",
+    "experiments/sam_audio/runs/jazz_trio/saxophone/residual.wav": "cc5ac73778a8d2f373cae53498803d9c8e408ec31de744c1eafc1b508465c663",
+    "experiments/sam_audio/runs/jazz_trio/flute/target.wav": "102bca324bba055a3fccca3b1683dd1183c6ac25465e4e911ee963cc1375b455",
+    "experiments/sam_audio/runs/jazz_trio/flute/residual.wav": "07f27862b6cdf11ce81c7e45c60e60e5f1adfd67da1643a7dadc098de6fde5b3",
+    "experiments/open_vocab/runs/jazz_trio/tenor_saxophone/target.wav": "102fb8af1fc9edfe756c491b18c47eada549950ee290620342d6877bd43cc090",
+    "experiments/open_vocab/runs/jazz_trio/tenor_saxophone/residual.wav": "049ba24a4e325e75d8faeedb175710bee290d34b79c61ff0eb06e59eb2d69a88",
+    "experiments/open_vocab/runs/jazz_trio/acoustic_guitar/target.wav": "1b560f795230c3b9f3eac9d203a6317f18b2d07025d4dece0c9a9e9e3f2cf3a7",
+    "experiments/open_vocab/runs/jazz_trio/acoustic_guitar/residual.wav": "574257ab0afe2508fa33e060449ce25575a5a3e526469dd8949a7338183b6444",
+    "experiments/open_vocab/runs/jazz_trio/flute/target.wav": "45b5a97d2be52166c2d3e87191adaafa1364efb85ae8caa43b0b37972ab6a448",
+    "experiments/open_vocab/runs/jazz_trio/flute/residual.wav": "28559cfb72e5ee268e648127e6740427423d25a23eb41bf85da7760e680122b6"
+  },
+  "results": [
+    {
+      "prompt": "flute",
+      "steps": 16,
+      "seed": 42,
+      "seconds": 15.994665458012605,
+      "metal_peak_bytes": 4581474967,
+      "process_peak_rss_bytes": 1875902464,
+      "folder": "experiments/sam_audio/runs/flute_prompt_comparison/flute_16_steps"
+    },
+    {
+      "prompt": "high-pitched flute melody",
+      "steps": 16,
+      "seed": 42,
+      "seconds": 14.862432624999201,
+      "metal_peak_bytes": 4587661992,
+      "process_peak_rss_bytes": 1905442816,
+      "folder": "experiments/sam_audio/runs/flute_prompt_comparison/high-pitched_flute_melody_16_steps"
+    },
+    {
+      "prompt": "concert flute",
+      "steps": 16,
+      "seed": 42,
+      "seconds": 14.608056875003967,
+      "metal_peak_bytes": 4587638574,
+      "process_peak_rss_bytes": 1908523008,
+      "folder": "experiments/sam_audio/runs/flute_prompt_comparison/concert_flute_16_steps"
+    },
+    {
+      "prompt": "breathy flute",
+      "steps": 16,
+      "seed": 42,
+      "seconds": 14.735835542000132,
+      "metal_peak_bytes": 4587641497,
+      "process_peak_rss_bytes": 1913143296,
+      "folder": "experiments/sam_audio/runs/flute_prompt_comparison/breathy_flute_16_steps"
+    },
+    {
+      "prompt": "flute",
+      "steps": 32,
+      "seed": 42,
+      "seconds": 21.362032042001374,
+      "metal_peak_bytes": 4587635351,
+      "process_peak_rss_bytes": 1913962496,
+      "folder": "experiments/sam_audio/runs/flute_prompt_comparison/flute_32_steps"
+    }
+  ],
+  "baselines_unchanged": true
+}

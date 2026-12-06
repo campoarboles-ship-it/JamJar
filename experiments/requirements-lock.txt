@@ -1,0 +1,7 @@
+# Installed in the isolated Python 3.14 environment on 2026-12-05.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.21
+requests==2.32.5
+python-dotenv==1.2.1
+urllib3==2.8.0

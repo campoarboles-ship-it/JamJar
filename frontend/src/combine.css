@@ -1,0 +1,11 @@
+.combine-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;margin:26px 0}.combine-source,.combination-preview{padding:24px;border:1px solid var(--border,#e6dce3);border-radius:22px;background:white;box-shadow:0 8px 28px #580a3910}.combine-workspace audio{width:100%;margin:10px 0}.ingredient-list{display:grid;gap:14px}.ingredient-list label,.adaptation label{display:flex;gap:12px;align-items:center;cursor:pointer}.combine-workspace small{display:block;font-size:12px;opacity:.7;margin-top:4px}.adaptation{border:0;padding:0;display:flex;flex-wrap:wrap;gap:22px;margin:28px 0}.adaptation legend{margin-bottom:18px}.combination-preview{margin-top:28px}.combine-workspace input{accent-color:#9d307c}
+.combine-workspace button{background:#751055;color:#fff;border:1px solid #751055;padding:12px 20px;border-radius:12px;cursor:pointer;font-weight:600}.combine-workspace button.secondary{background:white;color:#751055}.combine-workspace button:disabled{opacity:.5;cursor:not-allowed}.combine-workspace small{opacity:1;color:#654359}.combine-workspace p{color:#513747}.recipe-controls{display:flex;gap:18px;flex-wrap:wrap;margin:22px 0}.recipe-controls label,.combine-workspace details label{display:grid;gap:6px}.combine-workspace select,.combine-workspace input[type=number],.combine-workspace input:not([type]){background:white;color:#431332;border:1px solid #af8b9f;border-radius:8px;padding:8px;max-width:100%}.combine-workspace details{margin:16px 0}.ingredient-list audio{height:36px}
+.ingredient-transport{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+.ingredient-transport button{padding:7px 12px}
+.ingredient-transport label{flex-wrap:wrap}
+.ingredient-transport input[type=range]{max-width:110px}
+.ingredient-transport details{flex-basis:100%;margin:2px 0 8px}
+.current-recipe{border-left:3px solid var(--jj-magenta,#9d307c);padding:8px 14px;margin:16px 0}
+.current-recipe p{margin:4px 0}
+.applied-part{margin:12px 0;padding:8px 12px;border-left:2px solid #d8b9cc}
+.applied-part p{margin:4px 0}

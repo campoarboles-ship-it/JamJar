@@ -1,0 +1,21 @@
+{
+  "model": "sam-audio-base-fp16",
+  "load_seconds": 0.4972297089989297,
+  "source_sha256": "4ad6d2426281afc592052aa67926cf1a0c5615b91ab31d875f0e2726b03bb580",
+  "results": [
+    {
+      "prompt": "saxophone",
+      "inference_seconds": 37.15325029200176,
+      "metal_peak_bytes": 5892816541,
+      "process_peak_rss_bytes": 2963865600,
+      "folder": "experiments/sam_audio/runs/base_jazz_trio/saxophone"
+    },
+    {
+      "prompt": "acoustic guitar",
+      "inference_seconds": 21.63741895899875,
+      "metal_peak_bytes": 5898976937,
+      "process_peak_rss_bytes": 2963865600,
+      "folder": "experiments/sam_audio/runs/base_jazz_trio/acoustic_guitar"
+    }
+  ]
+}

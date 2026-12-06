@@ -1,0 +1,41 @@
+[
+  {
+    "instrument": "saxophone",
+    "seconds": 14.904771917004837,
+    "metal_peak_GB": 4.581501597,
+    "si_sdr_db": -0.14481427753807272,
+    "reference_gains_sax_flute_guitar": [
+      0.9318257247829272,
+      0.9284425263774503,
+      0.010235413536577337
+    ],
+    "target_rms": 0.10632934822062469,
+    "duration": 15.0
+  },
+  {
+    "instrument": "flute",
+    "seconds": 14.124937917018542,
+    "metal_peak_GB": 4.587635351,
+    "si_sdr_db": 2.4983430712911643,
+    "reference_gains_sax_flute_guitar": [
+      0.49132500460685186,
+      0.911488186021141,
+      -0.00037548159736940296
+    ],
+    "target_rms": 0.09115589475390454,
+    "duration": 15.0
+  },
+  {
+    "instrument": "guitar",
+    "seconds": 14.277503666991834,
+    "metal_peak_GB": 4.587661992,
+    "si_sdr_db": 5.173106232669973,
+    "reference_gains_sax_flute_guitar": [
+      0.28044275440001676,
+      0.0010722614250117178,
+      0.9038040415249692
+    ],
+    "target_rms": 0.08264336702527719,
+    "duration": 15.0
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "saxophone": {
+    "source_url": "https://raw.githubusercontent.com/sgossner/VCSL/master/Aerophones/Reed%20Aerophones/Tenor%20Saxophone/Non-Vibrato/BrettTenor_NV_Main_C3_vl2_rr1.wav",
+    "licence_url": "https://raw.githubusercontent.com/sgossner/VCSL/master/LICENSE",
+    "sha256": "4afeef41e7f3a5df8c47a3f31389b5948837fe8b21c9e3e9e135829e44050677",
+    "licence": "CC0; see retained licence",
+    "processing": "trim leading silence, resample for pitch sequence, repeat with fades, equal RMS"
+  },
+  "flute": {
+    "source_url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Woodwinds/Flute/susNV/LDFlute_susNV_A4_v1_1.wav",
+    "licence_url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/LICENSE",
+    "sha256": "c8fd15bb561dbdac6d35ffd9c5e49413131d96f8948d5bdf03d4a03fa344c5c0",
+    "licence": "CC0; see retained licence",
+    "processing": "trim leading silence, resample for pitch sequence, repeat with fades, equal RMS"
+  },
+  "guitar": {
+    "source_url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/ogg/INSGuitarNylon_StringA_Vel01Finger_C3_01.ogg",
+    "licence_url": "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-nylon-guitar/LICENSE",
+    "sha256": "1d2fc1967e765530d1182f11896fef16a52427b81eae3a5e3386aa56828bc2a2",
+    "licence": "CC0; see retained licence",
+    "processing": "trim leading silence, resample for pitch sequence, repeat with fades, equal RMS"
+  }
+}
