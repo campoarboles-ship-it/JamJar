@@ -6,7 +6,7 @@ test('composable inspiration and cached Music Layers journey',async({page})=>{
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(when=0,offset=0,duration?:number){(window as any).starts.push([when,offset]); if(duration===undefined)start.call(this,when,offset);else start.call(this,when,offset,duration)};
  });
- await page.goto('http://127.0.0.1:5173/?demo=1');
+ await page.goto('/?demo=1');
  await page.getByLabel('Your creative brief').fill('Indie track');
  await page.getByRole('button',{name:'Dreamy',exact:true}).click();
  await page.getByRole('button',{name:'Warm acoustic',exact:true}).click();
@@ -37,12 +37,13 @@ test('composable inspiration and cached Music Layers journey',async({page})=>{
  await page.getByRole('button',{name:'Reset mix'}).click();
  await expect(page.getByRole('button',{name:'Mute drums',exact:true})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Pause layers',exact:true}).click();
- await page.getByLabel('Instrument description').fill('  ACOUSTIC guitar ');
- const cached=page.waitForResponse(r=>r.url().endsWith('/extract'));
- await page.getByRole('button',{name:'Extract instrument',exact:true}).click();
- expect((await (await cached).json()).cached).toBe(true);
- await expect(page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true}).click();
- await page.getByRole('button',{name:'Play layers',exact:true}).click();
- await page.getByRole('button',{name:'Pause layers',exact:true}).click();
+ // Reopen the previously recorded audition. A new search would use the new model cache version.
+ await expect(page.getByLabel('Search in',{exact:true}).locator('option[value="original"]')).toHaveText('Original mix (audition)');
+ await expect(page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true})).toHaveCount(0);
+ const catalog=await page.request.get('/api/references/generated_f26ab518ef63/layers?show_all=true').then(result=>result.json());
+ const archived=catalog.layers.find((layer:any)=>layer.name==='Custom layer · acoustic guitar'&&layer.audition&&layer.audio_url);
+ expect(archived).toBeTruthy();
+ const audio=await page.request.get(archived.audio_url);
+ expect(audio.ok()).toBe(true);
+ expect((await audio.body()).subarray(8,12).toString()).toBe('WAVE');
 });

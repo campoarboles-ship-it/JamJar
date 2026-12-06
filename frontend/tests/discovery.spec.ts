@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 test.use({launchOptions:{executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args:['--disable-crashpad','--disable-crash-reporter']}});
-test.beforeEach(async({page})=>{await page.goto('http://127.0.0.1:5173/?demo=1');await page.evaluate(()=>localStorage.clear());await page.reload()});
+test.beforeEach(async({page})=>{await page.goto('/?demo=1');await page.evaluate(()=>localStorage.clear());await page.reload()});
 test('discovery annotation, save, moodboard and persistence',async({page})=>{
  await page.getByRole('button',{name:'Late-night jazz',exact:true}).click();
  await page.getByRole('radio',{name:'5 ideas',exact:true}).check();

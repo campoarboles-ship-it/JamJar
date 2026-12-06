@@ -8,8 +8,9 @@ from pydantic import BaseModel,Field
 from backend.layers import LayerService,ROOT,STORE,digest,write_json
 from backend.instruments import mentions
 from backend.compatibility import assess
+from backend.storage import DATA_DIR
 
-LOCK=Lock(); DIRECTORY=ROOT/'data/combinations'
+LOCK=Lock(); DIRECTORY=DATA_DIR/'combinations'
 DEFAULT_DURATION_SECONDS = 15
 
 def resolve_target(requested, parents, timing_anchor, row, project_default=DEFAULT_DURATION_SECONDS):
@@ -50,13 +51,14 @@ class SaveRequest(BaseModel):
 class Prepare(BaseModel):
     annotation:str=Field(default='',max_length=10000)
 
-def router(row,public,register):
-    api=APIRouter(); service=LayerService(lambda id: ROOT/row(id)['path'],row)
+def router(row,public,register,service=None):
+    api=APIRouter(); service=service or LayerService(lambda id: ROOT/row(id)['path'],row)
     @api.post('/api/combinations/prepare/{sound_id}')
     def prepare(sound_id:str,request:Prepare,show_all:bool=False,include_estimates:bool=True):
-        start=time.perf_counter(); result=service.catalog(sound_id)
+        start=time.perf_counter()
         preparation=service.preparation(sound_id,request.annotation,enqueue=True)
-        layers=service.catalog(sound_id,show_all=show_all)['layers']
+        catalog=service.catalog(sound_id,show_all=show_all)
+        layers=catalog['layers']
         wanted={m[1] for m in mentions(request.annotation)}
         atmosphere=any(x in request.annotation.lower() for x in ('atmosphere','ambience','ambient','texture','background'))
         for x in layers:
@@ -64,9 +66,9 @@ def router(row,public,register):
             x['suggested']=(atmosphere if x.get('residual') else bool(labels&wanted)) and x['usable']
             x['suggestion_reason']='Your notes mention '+(', '.join(labels&wanted) if not x['residual'] else 'atmosphere or background') if x['suggested'] else ''
         missing=wanted-{m[1] for x in layers if x['usable'] for m in mentions(x['name'])}
-        diagnostics=[f'{name}: no reliable dedicated layer is available. Choose another layer only after listening.' for name in sorted(missing)]
-        analysis=result.get('analysis') or {}
-        diagnostics += [a['instrument']+': extraction '+a['status'] for a in analysis.get('attempts',[]) if a['status']!='accepted']
+        diagnostics=[]
+        if missing and preparation['status'] not in ('queued','running'):
+            diagnostics=[f'No usable layer for {", ".join(sorted(missing))}. Audition other sources in Music Layers.']
         estimates=None
         if include_estimates and preparation['status']=='completed':
             try:
@@ -74,7 +76,7 @@ def router(row,public,register):
                 estimates=json.loads(inspected.stdout) if inspected.returncode==0 else None
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass
-        return dict(layers=layers,diagnostics=diagnostics,estimates=estimates,preparation=preparation,preparation_seconds=time.perf_counter()-start)
+        return dict(layers=layers,revision=catalog['revision'],diagnostics=diagnostics,estimates=estimates,preparation=preparation,preparation_seconds=time.perf_counter()-start)
     @api.post('/api/combinations')
     def combine(request:Request, preview_only:bool=False):
         with LOCK:

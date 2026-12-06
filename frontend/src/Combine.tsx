@@ -1,8 +1,7 @@
-import {useEffect,useState} from 'react';
-import {requestPreparation,type Preparation} from './preparation';
+import {useEffect,useRef,useState} from 'react';
+import {preparationLabel,requestPreparation,type Preparation} from './preparation';
 import {useIngredientAudition} from './IngredientAudition';
 import {AppliedRecipe,excerptLabel} from './AppliedRecipe';
-import './combine.css';
 type Reference={id:string;title:string;audio_url:string;origin?:string;target_duration_seconds?:number};
 type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;quality?:{accepted:boolean}};
 function readDraft(key:string){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}}
@@ -10,6 +9,7 @@ const DEFAULT_SETTINGS={timing_anchor:null,harmonic_anchor:null,bpm:{},time_fact
 export function Combine({sources,annotations,onSave,projectDuration}:{sources:Reference[];annotations:Record<string,string>;onSave:(sound:any)=>void;projectDuration:number}){
  const draftKey='jamjar.combine.'+sources.map(s=>s.id).sort().join(',');
  const [draft]=useState(()=>readDraft(draftKey));
+ const touched=useRef(new Set<string>(draft.touched??Object.keys(draft.selected||{})));
  const [layers,setLayers]=useState<Record<string,Layer[]>>({}),[selected,setSelected]=useState<Record<string,string[]>>(draft.selected||{});
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[mode,setMode]=useState(draft.mode||'balanced'),[preview,setPreview]=useState<any>(draft.preview||null);
  const [settings,setSettings]=useState<any>(draft.settings||DEFAULT_SETTINGS);
@@ -35,7 +35,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
   return {...old,layer_delays:next};
  });
  const fingerprint=JSON.stringify(recipe),stale=!!preview&&builtRecipe!==fingerprint;
- useEffect(()=>{try{localStorage.setItem(draftKey,JSON.stringify({selected,mode,settings,preview,builtRecipe,name}))}catch{}},[draftKey,selected,mode,settings,preview,builtRecipe,name]);
+ useEffect(()=>{try{localStorage.setItem(draftKey,JSON.stringify({selected,mode,settings,preview,builtRecipe,name,touched:[...touched.current]}))}catch{}},[draftKey,selected,mode,settings,preview,builtRecipe,name]);
  const update=(key:string,id:string,value:number)=>setSettings((old:any)=>({...old,[key]:{...old[key],[id]:value}}));
  const ids=sources.map(s=>s.id).join(',');
  useEffect(()=>{let live=true;setError('');
@@ -52,7 +52,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
     setLayers(old=>({...old,[s.id]:data.layers}));setDiagnostics(old=>({...old,[s.id]:data.diagnostics||[]}));
     if(data.estimates)setEstimates(old=>({...old,[s.id]:data.estimates}));
     if(next.status==='completed'||data.layers.some((l:Layer)=>l.usable)){
-     setSelected(old=>Object.hasOwn(old,s.id)?old:({...old,[s.id]:data.layers.filter((l:Layer)=>l.suggested).map((l:Layer)=>l.id)}));
+     setSelected(old=>touched.current.has(s.id)?old:({...old,[s.id]:data.layers.filter((l:Layer)=>l.suggested).map((l:Layer)=>l.id)}));
     }
     if(next.status==='failed'||inspected||!data.preparation)return;
     if(next.status!=='completed')await new Promise(resolve=>setTimeout(resolve,1000));
@@ -77,7 +77,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
   <p>{recipe.components.length} layers from {contributors.length} references · {adaptationLabels[mode]} · {target} s target · {settings.extend_loop?'Repeat selected region':'Play one pass'}{recipe.components.some((p:any)=>p.desync)?' · Desync enabled':''}</p>
  </section>
  <label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Show all layers</label>
- <p>Play starts a fresh audition. Unmask brings another layer in at the current position. Audition volume and solo apply only while listening.</p>
+ <p>Play starts a fresh audition. Unmask adds a layer at the current position. Compare each estimated stem with the original before mixing.</p>
  <div className="layer-transport">
   <button type="button" disabled={!audition.playing} onClick={audition.pause}>Pause audition</button>
   <button type="button" className="secondary" disabled={!audition.duration} onClick={()=>audition.seek(0)}>Restart audition</button>
@@ -87,15 +87,15 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  {audition.error&&<p role="alert">{audition.error}</p>}
  <details><summary>Advanced alignment</summary><p>BPM describes beat speed, not groove. Key corrections express your judgment; they cannot repair conflicting melodies. Preserve original pitch disables automatic transposition.</p><label><input type="checkbox" checked={!!settings.preserve_pitch} onChange={e=>setSettings((o:any)=>({...o,preserve_pitch:e.target.checked}))}/> Preserve original pitch</label>{sources.map(s=><label key={s.id}>{s.title} · {s.id.slice(-6)} — key correction<select aria-label={`Key ${s.id}`} value={settings.keys?.[s.id]?`${settings.keys[s.id].tonic}:${settings.keys[s.id].mode}`:''} onChange={e=>setSettings((o:any)=>{const keys={...(o.keys||{})};if(!e.target.value)delete keys[s.id];else{const [tonic,mode]=e.target.value.split(':');keys[s.id]={tonic:+tonic,mode}}return {...o,keys}})}><option value="">Use uncertain estimate</option>{['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'].flatMap((key,i)=>['major','minor'].map(mode=><option key={`${i}:${mode}`} value={`${i}:${mode}`}>{key} {mode}</option>))}</select></label>)}</details>
  <div className="combine-sources">{sources.map(s=><article key={s.id} className="combine-source"><h2>{s.title} · {s.id.slice(-6)}</h2><audio aria-label={`Original ${s.title}`} controls src={s.audio_url} onPlay={play}/><p>{annotations[s.id]||'No annotation yet. Choose the parts you want to keep.'}</p>
- {(jobs[s.id]?.status!=='completed')&&<p role="status">{jobs[s.id]?.detail|| (jobs[s.id]?.status==='running'?'Preparing layers…':jobs[s.id]?.status==='failed'?'Preparation failed.':'Layers queued…')}</p>}
+ {(jobs[s.id]?.status!=='completed')&&<p className="status-panel" role="status">{preparationLabel(jobs[s.id]||{status:"queued"})}</p>}
  {jobs[s.id]?.status==='failed'&&<button type="button" className="secondary" onClick={()=>void requestPreparation(s.id,annotations[s.id]||'',true).then(job=>{setJobs(old=>({...old,[s.id]:job}));setRefresh(n=>n+1)}).catch(()=>setError('Could not retry layer preparation.'))}>Retry layers</button>}
- {estimates[s.id]&&<p>Estimated {estimates[s.id].bpm.toFixed(1)} BPM · {estimates[s.id].key_label} · {estimates[s.id].key_confidence>=.7?'tentative':'low confidence'}. These estimates do not establish compatibility.</p>}
- {(diagnostics[s.id]||[]).map(d=><p key={d}>{d}</p>)}<p>Estimated stems may contain bleed. Compare each ingredient with the original.</p>
+ {estimates[s.id]&&<p>Estimated {estimates[s.id].bpm.toFixed(1)} BPM · {estimates[s.id].key_label} · {estimates[s.id].key_confidence>=.7?'tentative':'low confidence'}.</p>}
+ {(diagnostics[s.id]||[]).map(d=><p key={d}>{d}</p>)}
  <div className="ingredient-list">{(layers[s.id]||[]).filter(l=>all||l.visible!==false||(selected[s.id]||[]).includes(l.id)).map(l=>{
   const id=layerKey(s.id,l.id), label=`${l.name} ${s.id.slice(-6)}`, controls=audition.mix[id];
   const selectedHere=(selected[s.id]||[]).includes(l.id);
   return <div key={l.id}>
-   <label><input type="checkbox" disabled={!!busy||l.usable===false&&!selectedHere} checked={selectedHere} onChange={e=>setSelected(old=>({...old,[s.id]:e.target.checked?[...(old[s.id]||[]),l.id]:(old[s.id]||[]).filter(id=>id!==l.id)}))}/><span>♫ {l.name}{l.status&&<small>{l.status}{l.quality?l.quality.accepted?' · passed signal checks':' · failed signal checks':''}</small>}{l.suggested&&<small>{l.suggestion_reason||'Suggested from your notes'}</small>}{l.residual&&<small>Mixed background; may contain other instruments</small>}</span></label>
+   <label><input type="checkbox" disabled={!!busy||l.usable===false&&!selectedHere} checked={selectedHere} onChange={e=>{touched.current.add(s.id);setSelected(old=>({...old,[s.id]:e.target.checked?[...(old[s.id]||[]),l.id]:(old[s.id]||[]).filter(id=>id!==l.id)}))}}/><span>♫ {l.name}{l.status&&<small>{l.status}{l.quality?l.quality.accepted?' · passed signal checks':' · failed signal checks':''}</small>}{l.suggested&&<small>{l.suggestion_reason||'Suggested from your notes'}</small>}{l.residual&&<small>Mixed background; may contain other instruments</small>}</span></label>
    {l.audio_url && l.visible!==false ? <div className="ingredient-transport">
     <button disabled={audition.loading} aria-label={`Play ${label}`} onClick={()=>void audition.play(id)}>Play</button>
     <button className="secondary" disabled={!audition.playing||!controls} aria-label={`${controls?.mute!==false?'Unmask':'Mute'} ${label}`} onClick={()=>audition.toggleMute(id)}>{controls?.mute!==false?'Unmask':'Mute'}</button>
@@ -115,7 +115,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  {compatibility&&checkedRecipe===fingerprint&&<section className="combination-preview"><h2>What will change?</h2><p>{compatibility.phrase_compatibility}</p>{compatibility.warnings.map((w:string)=><p key={w}>{w}</p>)}<p>{compatibility.separation_quality}</p><button disabled={!!busy} onClick={combine}>Render conservative preview</button></section>}
  <p>Keep close allows up to 5% tempo change and no pitch shift; Balanced allows 15% and 2 semitones; Creative allows 25% and 4. Uncertain or major/minor conflicts retain pitch. More adaptation is not necessarily a better match.</p>
  <button className="secondary" disabled={!!busy} onClick={()=>{
-  setSelected(Object.fromEntries(Object.entries(layers).map(([id,items])=>[id,items.filter(l=>l.suggested).map(l=>l.id)])));
+  touched.current.clear();setSelected(Object.fromEntries(Object.entries(layers).map(([id,items])=>[id,items.filter(l=>l.suggested).map(l=>l.id)])));
   setMode('balanced');setSettings(DEFAULT_SETTINGS);setPreview(null);setBuiltRecipe('');setCompatibility(null);setCheckedRecipe('');setSameMode('');
  }}>Reset recipe</button>
  <small>Reset restores suggested layers and default render settings.</small>

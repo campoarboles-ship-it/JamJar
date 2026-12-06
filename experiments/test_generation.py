@@ -165,14 +165,15 @@ class Experiment:
         generation_id = item.get("generation_id", "")
         if not re.fullmatch(r"[a-zA-Z0-9]{64}", generation_id):
             raise ExperimentError("No valid saved generation ID to retrieve.")
-        deadline = time.monotonic() + self.timeout
+        wait_started = time.monotonic()
+        deadline = wait_started + self.timeout
         failures = 0
         while time.monotonic() < deadline:
             start = time.monotonic()
             remaining = deadline - start
             try:
                 response = self.session.get(RESULT + generation_id, timeout=(min(10, remaining), min(60, remaining)),
-                                            allow_redirects=False)
+                                            allow_redirects=False, stream=True)
             except requests.RequestException as exc:
                 self.event(sound, "poll", error=type(exc).__name__, elapsed=time.monotonic()-start)
                 failures += 1
@@ -180,12 +181,17 @@ class Experiment:
                     raise ExperimentError("Retrieval failed after 3 retries; resume using saved ID.") from None
                 self.wait(10 * failures, deadline)
                 continue
-            self.event(sound, "poll", response, elapsed=time.monotonic()-start)
-            if response.status_code == 200:
-                self.store_audio(sound, response)
-                item.update(status="succeeded", completed_at=now())
-                self.save()
-                return
+            received_headers = time.monotonic()
+            try:
+                self.event(sound, "poll", response, elapsed=received_headers-start)
+                if response.status_code == 200:
+                    item["provider_wait_observed_seconds"] = round(received_headers-wait_started,3)
+                    self.store_audio(sound, response)
+                    item.update(status="succeeded", completed_at=now())
+                    self.save()
+                    return
+            finally:
+                response.close()
             if response.status_code == 202:
                 self.wait(10, deadline)
                 continue
@@ -199,8 +205,11 @@ class Experiment:
         raise ExperimentError("Polling deadline reached; resume retrieval without generating again.")
 
     def store_audio(self, sound, response):
-        data = response.content
         item = self.report["sounds"][sound]
+        download_started = time.monotonic()
+        data = response.content
+        item["download_seconds"] = round(time.monotonic()-download_started,3)
+        validation_started = time.monotonic()
         if response.headers.get("finish-reason", "SUCCESS").upper() != "SUCCESS":
             raise ExperimentError("Provider returned a non-success finish reason; see recorded metadata.")
         if not (len(data) > 44 and data[:4] in {b"RIFF", b"RF64"} and data[8:12] == b"WAVE"):
@@ -223,6 +232,7 @@ class Experiment:
         item["duration_matches_request"] = abs(duration - float(item["parameters"]["duration"])) <= 0.5
         if not item["duration_matches_request"]:
             raise ExperimentError("WAV decodes, but duration differs from request by more than 0.5 seconds.")
+        item["wav_write_validation_seconds"] = round(time.monotonic()-validation_started,3)
 
     def run_sound(self, sound, resume=False):
         item = self.report["sounds"][sound]
