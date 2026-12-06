@@ -33,6 +33,13 @@ class AutomaticLayerRulesTests(unittest.TestCase):
             wav(root/'source.wav', [.2, .1] * 4000); wav(root/'target.wav', [.1, 0] * 4000); wav(root/'residual.wav', [.1, .1] * 4000)
             result = assess(root/'source.wav', root/'target.wav', root/'residual.wav')
             self.assertTrue(result['accepted'])
+            self.assertAlmostEqual(result['reconstruction_error'],0)
+            # A wrong target can pass a signal-only check if it is a real part of the mix.
+            wav(root/'target.wav', [.1, .1] * 4000); wav(root/'residual.wav', [.1, 0] * 4000)
+            self.assertIn('identity unverified',assess(root/'source.wav',root/'target.wav',root/'residual.wav')['reason'])
+            wav(root/'target.wav', [.2, .1] * 4000); wav(root/'residual.wav', 0)
+            self.assertEqual(assess(root/'source.wav',root/'target.wav',root/'residual.wav')['reason'],
+                             'Target duplicates its input')
             wav(root/'target.wav', 0)
             self.assertFalse(assess(root/'source.wav', root/'target.wav', root/'residual.wav')['accepted'])
 

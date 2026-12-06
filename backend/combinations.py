@@ -55,7 +55,7 @@ def router(row,public,register,service=None):
     api=APIRouter(); service=service or LayerService(lambda id: ROOT/row(id)['path'],row)
     @api.post('/api/combinations/prepare/{sound_id}')
     def prepare(sound_id:str,request:Prepare,show_all:bool=False,include_estimates:bool=True):
-        start=time.perf_counter(); result=service.catalog(sound_id)
+        start=time.perf_counter()
         preparation=service.preparation(sound_id,request.annotation,enqueue=True)
         catalog=service.catalog(sound_id,show_all=show_all)
         layers=catalog['layers']
@@ -66,9 +66,9 @@ def router(row,public,register,service=None):
             x['suggested']=(atmosphere if x.get('residual') else bool(labels&wanted)) and x['usable']
             x['suggestion_reason']='Your notes mention '+(', '.join(labels&wanted) if not x['residual'] else 'atmosphere or background') if x['suggested'] else ''
         missing=wanted-{m[1] for x in layers if x['usable'] for m in mentions(x['name'])}
-        diagnostics=[f'{name}: no reliable dedicated layer is available. Choose another layer only after listening.' for name in sorted(missing)]
-        analysis=result.get('analysis') or {}
-        diagnostics += [a['instrument']+': extraction '+a['status'] for a in analysis.get('attempts',[]) if a['status']!='accepted']
+        diagnostics=[]
+        if missing and preparation['status'] not in ('queued','running'):
+            diagnostics=[f'No usable layer for {", ".join(sorted(missing))}. Audition other sources in Music Layers.']
         estimates=None
         if include_estimates and preparation['status']=='completed':
             try:

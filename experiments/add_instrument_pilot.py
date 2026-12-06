@@ -6,22 +6,32 @@ import re
 import time
 
 import requests
-from test_generation import Experiment, ExperimentError, PROJECT_ROOT, now, read_api_key, validate_key
+if __package__:
+    from .test_generation import Experiment, ExperimentError, PROJECT_ROOT, SUBMIT, now, read_api_key, validate_key
+else:
+    from test_generation import Experiment, ExperimentError, PROJECT_ROOT, SUBMIT, now, read_api_key, validate_key
 
 SOURCE=PROJECT_ROOT/'experiments/open_vocab/input/generated_jazz_trio.wav'
 OUTPUT=PROJECT_ROOT/'data/add_instrument_pilot/jazz-soft-piano'
 ENDPOINT='https://api.stability.ai/v2beta/audio/stable-audio/audio-to-audio'
 
 class AudioPilot(Experiment):
+    def __init__(self, *args, source=SOURCE, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.source = source
+
     def submit(self,sound):
         item=self.report['sounds'][sound]
         item.update(status='submitting',started_at=now());self.save()
         fields={k:(None,str(v)) for k,v in item['parameters'].items()}
         started=time.monotonic()
         try:
-            with SOURCE.open('rb') as audio:
-                response=self.session.post(ENDPOINT,files=dict(fields,audio=(SOURCE.name,audio,'audio/wav')),
-                                           timeout=(10,60),allow_redirects=False)
+            if self.source is None:
+                response=self.session.post(SUBMIT,files=fields,timeout=(10,60),allow_redirects=False)
+            else:
+                with self.source.open('rb') as audio:
+                    response=self.session.post(ENDPOINT,files=dict(fields,audio=(self.source.name,audio,'audio/wav')),
+                                               timeout=(10,60),allow_redirects=False)
         except requests.RequestException as error:
             self.event(sound,'submit',error=type(error).__name__,elapsed=time.monotonic()-started)
             raise ExperimentError('Submission outcome unknown. The pilot will not resubmit.') from None

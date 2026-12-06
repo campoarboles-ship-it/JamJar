@@ -32,6 +32,12 @@ def assess(parts, estimates, recipe):
     close_tempos=all(a['bpm']>0 and abs(a['bpm']/max(corrected[anchor]['bpm'],1)-1)<.05 for a in corrected.values())
     phrase_note=('Sources are close in tempo, but phrase alignment is unverified. Try a different region or adjust Desync.'
                  if close_tempos else 'Audition a short region to check the groove. Tempo and key estimates cannot establish phrase or chord compatibility.')
+    tracked = [estimate.get('beat') for estimate in corrected.values()]
+    if close_tempos and len(tracked)>1 and all(beat is not None for beat in tracked):
+        spread = max(tracked)-min(tracked)
+        if spread>=.75*60/corrected[anchor]['bpm']:
+            phrase_note = (f'First tracked beats are {spread:.2f} seconds apart. They may mark different beats in the phrase. '
+                           'Audition a short region and adjust Desync if the attacks clash.')
     return dict(layers=rows,warnings=list(dict.fromkeys(warnings)),timing_anchor=anchor,harmonic_anchor=harmonic,
                 same_source_groups={id:[p['name'] for p in parts if p['sound_id']==id] for id in estimates},
                 duration_difference=max((p.get('duration',0) for p in parts),default=0)-min((p.get('duration',0) for p in parts),default=0),

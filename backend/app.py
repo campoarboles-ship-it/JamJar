@@ -273,5 +273,12 @@ def register_combination(item):
     with INDEX_LOCK:
         if not any(x['id']==item['id'] for x in GENERATED):
             GENERATED.append(item)
-            _save_generated()
+            try:
+                _save_generated()
+            except OSError:
+                GENERATED.pop()
+                raise
 app.include_router(combination_router(_row, _public_sound, register_combination,layer_service))
+
+from backend.add_instrument import router as add_instrument_router
+app.include_router(add_instrument_router(_row, _public_sound, register_combination, metadata))
