@@ -53,7 +53,7 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(service.preparation('jazz')['status'],'completed')
 
     def test_catalog_filters_both_views_with_same_quality_and_assets(self):
-        client=TestClient(app);id='generated_a8b0128c9932'
+        client=TestClient(app);id='generated_f26ab518ef63'
         with patch.object(LayerService,'analyze',side_effect=AssertionError('must reuse cache')):
             first=client.get(f'/api/references/{id}/layers').json()
             second=client.post(f'/api/combinations/prepare/{id}?include_estimates=false',json={'annotation':'electric guitar and base guitar without drums'}).json()

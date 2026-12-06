@@ -1,5 +1,9 @@
 # JamJar — proposed implementation milestones
 
+## Milestone 10
+
+One background Demucs and SAM discovery pipeline serves Music Layers and Combine. Generation batches persist independently. The approved Add Instrument pilot is available locally as a transformed mix for comparison. Live accompaniment isolation and listening acceptance remain open. See [Milestone 10 evidence](docs/evidence/milestone10.md).
+
 ## Milestone 9
 
 Implemented period-preserving crossfades, applied recipe and compatibility review, duration inheritance, transparent logo and provenance corrections. Listening acceptance remains pending. See [Milestone 9 evidence](docs/evidence/milestone9.md).

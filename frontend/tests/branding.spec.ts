@@ -3,8 +3,24 @@ import {test,expect} from '@playwright/test';
 test.use({launchOptions:{executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'}});
 
 test('transparent supplied logo renders at desktop and narrow widths', async ({page},info)=>{
+ await page.addInitScript(()=>{
+  const samples:string[][]=[];
+  (window as any).briefPaints=samples;
+  const observe=new MutationObserver(()=>{
+   const panel=document.querySelector('.vibe-form'),input=panel?.querySelector('textarea');
+   if(panel&&input)samples.push([getComputedStyle(panel).backgroundImage,getComputedStyle(input).backgroundColor]);
+  });
+  observe.observe(document,{childList:true,subtree:true});
+ });
  await page.goto('http://127.0.0.1:5173/?demo=1');
- await expect(page.getByText(/Milestone 9/)).toBeVisible();
+ await expect(page.getByText(/Milestone 10/)).toBeVisible();
+ const input=page.getByLabel('Your creative brief');
+ await input.focus();
+ const paints=await page.evaluate(()=>(window as any).briefPaints as string[][]);
+ expect(paints.length).toBeGreaterThan(0);
+ expect(paints[0][0]).toContain('rgb(43, 32, 43)');
+ expect(paints[0][1]).toBe('rgb(24, 22, 27)');
+ expect(paints.every(sample=>sample.join()===paints[0].join())).toBe(true);
  const logo=page.getByRole('img',{name:'JamJar — unseal your sound.'});
  await expect(logo).toBeVisible();
  const pixels=await logo.evaluate(async (img:HTMLImageElement)=>{

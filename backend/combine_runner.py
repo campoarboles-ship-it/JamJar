@@ -135,8 +135,8 @@ def run(job, folder):
                 warnings.append('Listen across the repeats. If drum hits double or the phrase breaks, move the region boundary or turn off repeating.')
             else:
                 warnings.append('There is no room for a 25 ms crossfade around this region. Move the start later or shorten the region. This preview uses one pass.')
-    elif common<target-round(.5*sr) and requested>=target:
-        warnings.append(f'Common audio ends before {target_seconds:g} seconds. Choose a repeat region or keep this shorter preview.')
+    elif common<target and requested>=target:
+        warnings.append(f'One pass uses {length/sr:.2f} seconds of common audio. Choose a repeat region to reach {target_seconds:g} seconds.')
     if loops:
         excerpt_type='repeated_desync' if any(p.get('desync') or p.get('delay_seconds') for p in parts) else 'repeated'
     else:
