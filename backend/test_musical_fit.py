@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import backend.app as api
 from backend import layers
-from backend.batch_plan import plan_batch
+from backend.batch_plan import active_plan, plan_batch
 from backend.compatibility import assess
 from backend.test_layer_workflow import tone
 from experiments.add_instrument_pilot import AudioPilot, ENDPOINT
@@ -23,7 +23,7 @@ class MusicalFitTest(unittest.TestCase):
         brief='Dreamy piano at 90–95 BPM in F minor and 3/4'
         plan=plan_batch(brief,20)
         self.assertEqual(len(set(plan['provider_prompts'])),20)
-        self.assertEqual(plan['settings']['tempo'],'90–95 BPM')
+        self.assertEqual(plan['settings']['tempo'],'93 BPM')
         self.assertEqual(plan['settings']['key'],'F minor')
         self.assertEqual(plan['settings']['meter'],'3/4')
         calls=[]
@@ -31,10 +31,11 @@ class MusicalFitTest(unittest.TestCase):
             calls.append((prompt,duration))
             target.write_bytes(tone(duration))
             return {}
-        with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as temp:
+        with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            with patch.dict('os.environ',{'JAMJAR_COORDINATED_BATCH':'1'}), \
-                 patch.object(api,'GENERATED_DIR',root),patch.object(api,'GENERATED_INDEX',root/'index.json'), \
+            with patch.dict('os.environ',{},clear=True), \
+                 patch.object(api,'ROOT',root),patch.object(api,'GENERATED_DIR',root), \
+                 patch.object(api,'GENERATED_INDEX',root/'index.json'), \
                  patch.object(api,'GENERATED',[]),patch.object(api,'generate_audio_file',side_effect=provider):
                 response=TestClient(api.app).post('/api/generate',json=dict(prompt=brief,count=3,duration=4.125))
                 self.assertEqual(response.status_code,200,response.text)
@@ -44,6 +45,14 @@ class MusicalFitTest(unittest.TestCase):
                 for item in api.GENERATED:
                     self.assertEqual(item['prompt'],brief)
                     self.assertEqual(item['generation']['provider_prompt'],plan['provider_prompts'][item['batch_order']])
+
+    def test_coordinated_batch_is_default_only_for_multiple_songs(self):
+        brief='A rock song at 120 BPM'
+        with patch.dict('os.environ',{},clear=True):
+            self.assertEqual(active_plan(brief,2)['version'],'coordinated-1')
+            self.assertEqual(active_plan(brief,1),dict(version='independent',provider_prompts=[brief]))
+        with patch.dict('os.environ',{'JAMJAR_COORDINATED_BATCH':'0'}):
+            self.assertEqual(active_plan(brief,2),dict(version='independent',provider_prompts=[brief,brief]))
 
     def test_advice_flags_archived_jazz_style_residual_and_large_tempo_gap(self):
         def estimate(bpm):

@@ -38,7 +38,7 @@ The user approved two independent and two coordinated text-only results, all req
 | Independent | 14.29 s and 12.69 s | 129.20 and 117.45 BPM | G major and E minor | Second track +10% |
 | Coordinated | 13.20 s and 12.68 s | 99.38 and 99.38 BPM | A minor and A major, latter at low confidence | None |
 
-In this single comparison, the measured tempo spread went from 11.75 to 0 BPM without extra requests. Key mode, groove, phrasing, arrangement and audible distinctness still need listening. The app keeps the coordination strategy opt-in through `JAMJAR_COORDINATED_BATCH=1`. It records each actual prompt separately from the displayed creative brief, respects the requested count and duration, and retains partial results. The pilot used the ordinary text-to-audio endpoint and kept the exact provider results, including request IDs and timings, locally. [Text-to-audio reference](https://docs.stability.ai/api-reference/stable-audio/text-to-audio)
+In this single comparison, the measured tempo spread went from 11.75 to 0 BPM without extra requests. Key mode, groove, phrasing, arrangement and audible distinctness still need listening. The app now applies the coordination strategy by default for multi-song requests; `JAMJAR_COORDINATED_BATCH=0` disables it. For a requested BPM range, each song receives the same midpoint target within that range. It records each actual prompt separately from the displayed creative brief, respects the requested count and duration, and retains partial results. The pilot used the ordinary text-to-audio endpoint and kept the exact provider results, including request IDs and timings, locally. [Text-to-audio reference](https://docs.stability.ai/api-reference/stable-audio/text-to-audio)
 
 ## Export and visual verification
 

@@ -1,4 +1,4 @@
-"""Opt-in coordination for independent provider requests in one batch."""
+"""Coordinate provider prompts for multi-song batches behind the scenes."""
 import itertools
 import os
 import re
@@ -30,7 +30,9 @@ def plan_batch(brief, count):
     if tempo:
         beats = [int(value) for value in tempo.groups() if value]
         if all(40 <= value <= 240 for value in beats):
-            tempo_label = '–'.join(map(str, beats)) + ' BPM'
+            # A common target within the requested range gives the provider a
+            # clearer instruction than repeating the range for every song.
+            tempo_label = f'{int(sum(beats) / len(beats) + 0.5)} BPM'
     tonal_center = f'{key[1].capitalize()} {key[2].lower()}' if key else 'A minor'
     time_signature = meter[1] if meter else '4/4'
     settings = dict(tempo=tempo_label, key=tonal_center, meter=time_signature,
@@ -47,6 +49,6 @@ def plan_batch(brief, count):
 
 
 def active_plan(brief, count):
-    if count > 1 and os.environ.get('JAMJAR_COORDINATED_BATCH') == '1':
+    if count > 1 and os.environ.get('JAMJAR_COORDINATED_BATCH') != '0':
         return plan_batch(brief, count)
     return dict(version='independent', provider_prompts=[brief] * count)

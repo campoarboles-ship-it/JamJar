@@ -365,6 +365,19 @@ class LayerService:
             if not complete_sam_pair(STORE/sound_id/run,data):
                 raise HTTPException(502,'SAM did not return both WAVs. The background layer is preserved.')
             quality = self.quality(sound_id, path, run, data)
+            if quality.get('failure_code') == 'empty_target':
+                retry_prompt = f"solo {attempt['instrument']} playing clearly"
+                if retry_prompt != attempt['prompt']:
+                    attempt['retry_prompt'] = retry_prompt
+                    try:
+                        retry_run, retry_data, retry_cached = self.run(
+                            sound_id, path, 'sam', retry_prompt, SAM_MODEL)
+                        retry_quality = self.quality(sound_id, path, retry_run, retry_data)
+                        attempt['retry_quality'] = retry_quality
+                        if retry_quality['accepted']:
+                            run, data, cached, quality = retry_run, retry_data, retry_cached, retry_quality
+                    except (HTTPException, OSError, ValueError, subprocess.SubprocessError):
+                        attempt['retry_failed'] = True
             from backend.search_layers import matching_layer
             try:
                 match=matching_layer(self,sound_id,path,STORE/sound_id/run/'target.wav',quality)
