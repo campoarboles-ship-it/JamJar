@@ -44,7 +44,9 @@ def transform(source, folder, job):
         experiment.session.close()
     item = report['sounds']['mix']
     return dict(audio_sha256=item['sha256'],duration=float(item['audio_metadata']['format']['duration']),
-                provider_seconds=item['attempts'][-1]['elapsed_seconds'])
+                provider_seconds=item['attempts'][-1]['elapsed_seconds'],
+                timings={field:item[field] for field in ('provider_wait_observed_seconds','download_seconds',
+                                                        'wav_write_validation_seconds') if field in item})
 
 
 def router(row, public, register, metadata):
@@ -57,7 +59,7 @@ def router(row, public, register, metadata):
             raise HTTPException(404,'Unknown instrument request.')
         job = json.loads(path.read_text())
         if job['status'] in ('queued','running') and id not in ACTIVE:
-            job.update(status='interrupted', detail='The local server stopped. Check the retained request before generating again.')
+            job.update(status='interrupted', detail='The server stopped during this request. Check its retained status before starting another.')
         return folder, job
 
     def response(job):
@@ -66,6 +68,18 @@ def router(row, public, register, metadata):
             result['audio_url'] = f'/api/add-instrument/{job["id"]}/audio'
             result['source_url'] = f'/api/sounds/{job["source_id"]}/audio'
         return result
+
+    @api.get('')
+    def requests():
+        with LOCK:
+            results = []
+            for path in sorted(STORE.glob('*/job.json'),key=lambda path:path.stat().st_mtime,reverse=True)[:30]:
+                try:
+                    _, job = load(uuid.UUID(path.parent.name))
+                except ValueError:
+                    continue
+                results.append(response(job))
+            return results
 
     @api.post('',status_code=202)
     def submit(request: Request):
@@ -121,7 +135,16 @@ def router(row, public, register, metadata):
                             raise ValueError('The preview uses an unsupported WAV encoding.')
                     job.update(status='ready',**result)
                 except Exception:
-                    job.update(status='failed', detail='Generation could not be confirmed. Your source is unchanged. Check the local provider report before submitting a new request.')
+                    report_path = folder/'provider.json'
+                    detail = 'Generation could not be confirmed. Check provider history before approving a new request.'
+                    if report_path.is_file():
+                        try:
+                            item = json.loads(report_path.read_text())['sounds']['mix']
+                            if item.get('generation_id'):
+                                detail = 'Stability accepted the request, but no validated preview is ready. The provider result ID is saved locally.'
+                        except (KeyError, OSError, ValueError):
+                            pass
+                    job.update(status='failed',detail=detail)
                 finally:
                     with LOCK:
                         try:

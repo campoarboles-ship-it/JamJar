@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from backend.instruments import candidates
+from backend.instruments import candidates, mentions
+from backend.sam_worker import SAM_WORKER
 from backend.storage import ROOT,DATA_DIR
 
 STORE = DATA_DIR/'separated'
@@ -20,8 +21,10 @@ PREPARATION_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix='layer-p
 PREPARATION_LOCK = Lock()
 PREPARATIONS = {}
 MAX_PREPARATIONS = 20
-SAM_CACHE_SETTINGS = dict(seed=42, solver='midpoint', step_size=1/16, decode_chunk_size=50)
-SAM_CACHE_VERSION = 'sam-v1-signal-v1'
+SAM_CACHE_SETTINGS = dict(seed=42,solver='midpoint',step_size=1/16,decode_chunk_size=50,noise='explicit-key')
+SAM_CACHE_VERSION = 'sam-v2-keyed-noise-signal-v1'
+SAM_PERSIST = os.environ.get('JAMJAR_SAM_PERSIST','1')!='0'
+SAM_FILES = {'target':'target.wav','residual':'residual.wav'}
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -30,6 +33,12 @@ def write_json(path, value):
     temporary = path.with_suffix('.tmp')
     temporary.write_text(json.dumps(value, indent=2))
     temporary.replace(path)
+
+
+def complete_sam_pair(folder, data):
+    layers = data.get('layers',[])
+    return (len(layers)==2 and {stem['id']:stem['file'] for stem in layers}==SAM_FILES
+            and all((folder/filename).is_file() for filename in SAM_FILES.values()))
 
 class LayerService:
     def __init__(self, source, metadata=lambda _: {}):
@@ -204,18 +213,16 @@ class LayerService:
         parent = STORE / sound_id
         parent.mkdir(parents=True, exist_ok=True)
         manifests = sorted(parent.glob(signature+'*/manifest.json'))
-        if (kind == 'sam' and SAM_CACHE_VERSION == 'sam-v1-signal-v1'
-                and SAM_CACHE_SETTINGS == dict(seed=42, solver='midpoint', step_size=.0625, decode_chunk_size=50)):
-            legacy = hashlib.sha256(legacy_key.encode()).hexdigest()[:20]
-            manifests += sorted(parent.glob(legacy+'*/manifest.json'))
         for manifest in manifests:
             data = json.loads(manifest.read_text())
             if data['source_sha256'] != input_hash or data.get('root_sha256',root_hash) != root_hash:
                 continue
             if kind == 'sam' and (data['model'] != f'sam-audio-{model}-fp16'
                     or data.get('prompt') != prompt
-                    or data.get('settings',SAM_CACHE_SETTINGS) != SAM_CACHE_SETTINGS
-                    or data.get('cache_version',SAM_CACHE_VERSION) != SAM_CACHE_VERSION):
+                    or data.get('settings') != SAM_CACHE_SETTINGS
+                    or data.get('cache_version') != SAM_CACHE_VERSION):
+                continue
+            if kind=='sam' and not complete_sam_pair(manifest.parent,data):
                 continue
             if all((manifest.parent/x['file']).is_file() and
                     (not x.get('sha256') or digest(manifest.parent/x['file']) == x['sha256']) for x in data['layers']):
@@ -227,21 +234,32 @@ class LayerService:
         env.pop('STABILITY_API_KEY', None)
         python = ROOT / ('experiments/separation/.venv/bin/python' if kind == 'demucs' else 'experiments/sam_audio/.venv/bin/python')
         dispatched = time.perf_counter()
+        dispatch_timings = {}
         try:
-            subprocess.run([str(python), str(ROOT/'backend/separation_runner.py'), str(path), str(staging),
-                            kind, '--prompt', prompt, '--model', model], env=env, cwd=ROOT,
-                           capture_output=True, timeout=240, check=True)
+            if kind=='sam' and SAM_PERSIST:
+                dispatch_timings = SAM_WORKER.run(path,staging,prompt,model,env,explicit_noise=True)
+            else:
+                args = [str(python),str(ROOT/'backend/separation_runner.py'),str(path),str(staging),
+                        kind,'--prompt',prompt,'--model',model]
+                if kind=='sam':
+                    args.append('--explicit-noise')
+                subprocess.run(args,env=env,cwd=ROOT,capture_output=True,timeout=240,check=True)
         except (OSError, ValueError, subprocess.SubprocessError):
             raise HTTPException(502, 'Layer extraction failed. Your original and existing layers are safe.') from None
         manifest = staging/'manifest.json'
+        if not manifest.is_file():
+            raise HTTPException(502,'The model finished without a result manifest.')
         data = json.loads(manifest.read_text())
         if digest(self.source(sound_id))!=root_hash or digest(path)!=input_hash or data['source_sha256']!=input_hash:
             raise HTTPException(409, 'Source changed during model processing.')
         if kind == 'sam':
+            if not complete_sam_pair(staging,data):
+                raise HTTPException(502,'SAM did not return both WAVs. The background layer is preserved.')
             if data.get('settings') != SAM_CACHE_SETTINGS:
                 raise HTTPException(502, 'SAM inference settings do not match the expected version.')
             data.update(cache_version=SAM_CACHE_VERSION)
             data['timings']['process_overhead_seconds'] = max(0, time.perf_counter()-dispatched-data['processing_seconds'])
+            data['timings'].update(dispatch_timings)
         data.update(root_sha256=root_hash, parent_sound_id=sound_id,
                     input_asset=str(path.relative_to(ROOT)))
         write_json(manifest, data)
@@ -266,6 +284,8 @@ class LayerService:
             return
         prompt = self.metadata(sound_id).get('prompt') or ''
         found = candidates(prompt, annotation, state['meaningful'])
+        # Preserve published discoveries and historical outcomes when the engine changes.
+        # An explicit repeat of a rejected search uses the current cache version.
         attempted = {x['instrument'] for x in state['attempts'] if x['status']!='running'}
         remaining = [x for x in found if x['instrument'] not in attempted]
         state.update(candidates=found, annotation_snapshot=annotation, prompt_snapshot=prompt)
@@ -275,6 +295,7 @@ class LayerService:
     def analyze(self, sound_id, annotation, first_pass_only=False, retry_failed=False):
         start = time.perf_counter()
         with MODEL_LOCK:
+            lock_wait = time.perf_counter()-start
             source_hash=digest(self.source(sound_id))
             state = self.state(sound_id)
             if state is None:
@@ -300,7 +321,7 @@ class LayerService:
             self.pending(sound_id, state, annotation)
             candidate = state['next_candidate']
             if candidate:
-                attempt = dict(candidate, status='running')
+                attempt = dict(candidate, status='running', model_queue_seconds=lock_wait)
                 state['attempts'].append(attempt)
                 self.peel(sound_id, state, attempt)
                 state['total_analysis_seconds'] += time.perf_counter()-start
@@ -313,19 +334,26 @@ class LayerService:
         start = time.perf_counter()
         background = next(x for x in state['composition'] if x.get('background'))
         path = STORE/sound_id/background['run']/background['file']
-        attempt.update(source_label='Background / Other',
+        attempt.update(source_label='Background / Other',model=SAM_MODEL,settings=SAM_CACHE_SETTINGS,
+                       cache_version=SAM_CACHE_VERSION,
                        input_url=f'/api/references/{sound_id}/layers/{background["run"]}/{background["file"]}')
         try:
             run, data, cached = self.run(sound_id, path, 'sam', attempt['prompt'], SAM_MODEL)
+            if not complete_sam_pair(STORE/sound_id/run,data):
+                raise HTTPException(502,'SAM did not return both WAVs. The background layer is preserved.')
             quality = self.quality(sound_id, path, run, data)
             attempt.update(run=run, input_asset=str(path.relative_to(ROOT)), quality=quality, cached=cached,
                            cache_version=data.get('cache_version',SAM_CACHE_VERSION),
-                           inference_seconds=data['processing_seconds'], status='accepted' if quality['accepted'] else 'rejected')
+                           timings=data.get('timings',{}),
+                           inference_seconds=data.get('timings',{}).get('inference_seconds',data['processing_seconds']),
+                           status='accepted' if quality['accepted'] else 'rejected')
             if quality['accepted']:
                 target = dict(run=run, file='target.wav', name=attempt['instrument'].capitalize(), automatic=True)
                 remaining = dict(run=run, file='residual.wav', background=True, automatic=True)
                 state['composition'] = [x for x in state['composition'] if x != background] + [target, remaining]
-        except (HTTPException, OSError, subprocess.SubprocessError, ValueError):
+        except HTTPException as error:
+            attempt.update(status='failed', reason=error.detail)
+        except (OSError, subprocess.SubprocessError, ValueError):
             attempt.update(status='failed', reason='Extraction unavailable; background preserved')
         finally:
             attempt['elapsed_seconds'] = time.perf_counter()-start
@@ -337,7 +365,11 @@ class LayerService:
             state = self.state(sound_id)
             if input_source == 'residual' and state and any(x.get('background') for x in state['composition']):
                 old = next((x for x in state['manual_attempts']+state['attempts'] if x['prompt']==prompt and x['status']=='accepted'), None)
-                if old: return dict(**self.catalog(sound_id), cached=True)
+                if old:
+                    catalog = self.catalog(sound_id)
+                    if any(layer['id']==old.get('run','')+'_target' and layer['usable'] for layer in catalog['layers']):
+                        return dict(**catalog,cached=True,extraction=dict(old,cached=True))
+                    raise HTTPException(409,'The earlier target is unavailable. Try an original-mix audition.')
                 background = next(x for x in state['composition'] if x.get('background'))
                 attempt = dict(prompt=prompt, instrument=prompt, evidence='manual', background=dict(background))
                 self.peel(sound_id, state, attempt)
@@ -384,6 +416,13 @@ def router(source, metadata=lambda _: {}, service=None):
         layer_id: str | None = Field(default=None,max_length=160)
     @api.get('/api/references/{sound_id}/layers')
     def get_layers(sound_id: str, show_all: bool=False): return service.catalog(sound_id, show_all)
+    @api.post('/api/references/{sound_id}/instrument-suggestions')
+    def instrument_suggestions(sound_id: str, request: Analysis):
+        usable = {instrument for layer in service.catalog(sound_id,show_all=False)['layers']
+                  if layer['usable'] and not layer.get('residual')
+                  for _,instrument,_ in mentions(layer['name'])}
+        return list(dict.fromkeys(instrument for _,instrument,_ in mentions(request.annotation)
+                                  if instrument in usable))[:8]
     @api.get('/api/references/{sound_id}/preparation')
     def preparation(sound_id: str): return service.preparation(sound_id)
     @api.post('/api/references/{sound_id}/preparation')

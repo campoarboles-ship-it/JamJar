@@ -30,12 +30,20 @@ def assess(parts, estimates, recipe):
                          tempo_alternatives=alternatives,proposed_tempo_ratio=ratio,duration=p.get('duration'),key_ambiguity='Uncalibrated profile correlation; multiple keys can fit.',beat_confidence='unverified',downbeat_confidence='unknown',warnings=reasons))
         warnings.extend(p['name']+': '+r for r in reasons)
     close_tempos=all(a['bpm']>0 and abs(a['bpm']/max(corrected[anchor]['bpm'],1)-1)<.05 for a in corrected.values())
+    repeat_seconds=recipe.get('region_seconds')
+    beat_seconds=60/max(corrected[anchor]['bpm'],1)
+    if (recipe.get('extend_loop') and repeat_seconds and repeat_seconds < (recipe.get('target_duration_seconds') or 15)
+            and corrected[anchor].get('beat') is not None):
+        beats=repeat_seconds/beat_seconds
+        nearest_seconds=round(beats)*beat_seconds
+        if abs(beats-round(beats))>=.25 and nearest_seconds>=3:
+            warnings.append(f'This region spans about {beats:.2f} beats at the timing leader’s tempo. Try {nearest_seconds:.2f} s and audition the join.')
     phrase_note=('Sources are close in tempo, but phrase alignment is unverified. Try a different region or adjust Desync.'
                  if close_tempos else 'Audition a short region to check the groove. Tempo and key estimates cannot establish phrase or chord compatibility.')
     tracked = [estimate.get('beat') for estimate in corrected.values()]
     if close_tempos and len(tracked)>1 and all(beat is not None for beat in tracked):
         spread = max(tracked)-min(tracked)
-        if spread>=.75*60/corrected[anchor]['bpm']:
+        if spread>=.75*beat_seconds:
             phrase_note = (f'First tracked beats are {spread:.2f} seconds apart. They may mark different beats in the phrase. '
                            'Audition a short region and adjust Desync if the attacks clash.')
     return dict(layers=rows,warnings=list(dict.fromkeys(warnings)),timing_anchor=anchor,harmonic_anchor=harmonic,

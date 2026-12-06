@@ -11,17 +11,38 @@ from fastapi.testclient import TestClient
 import backend.app as api
 import backend.add_instrument as add
 from backend.layers import LayerService, PREPARATION_POOL, digest, write_json
-from experiments.sam_audio.benchmark_worker import SamWorker
+from backend.sam_worker import SamWorker
 
 
 class RepairTests(unittest.TestCase):
+    def test_progressive_batch_snapshot_includes_only_its_available_wavs(self):
+        client = TestClient(api.app)
+        batch_id = uuid.uuid4()
+        with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as temp:
+            root = Path(temp)
+            audio = root/'fixture.wav'
+            audio.write_bytes(api.sound_path('jazz').read_bytes())
+            row = dict(id='fixture-progressive-jazz', title='First reference', description='', tags='',
+                       path=str(audio.relative_to(api.ROOT)), batch_id=batch_id.hex, batch_order=0,
+                       provenance='Test fixture')
+            absent = dict(row,id='fixture-unavailable',batch_order=1,
+                          path=str((root/'absent.wav').relative_to(api.ROOT)))
+            unrelated = dict(row,id='fixture-unrelated',batch_id=uuid.uuid4().hex)
+            with patch.object(api,'GENERATED_DIR',root), patch.object(api,'GENERATED',[row,absent,unrelated]):
+                path = api.batch_path(batch_id)
+                path.parent.mkdir()
+                write_json(path,dict(id=batch_id.hex,prompt='Warm jazz',count=5,status='partial'))
+                result = client.get(f'/api/generation-batches/{batch_id}?include_references=true').json()
+                self.assertEqual((result['prompt'],result['count']),('Warm jazz',5))
+                self.assertEqual([item['id'] for item in result['references']],[row['id']])
+
     def test_worker_loses_a_crashed_job_and_can_start_again(self):
         from unittest.mock import MagicMock
         worker = SamWorker()
         first, second = MagicMock(), MagicMock()
         first.poll.return_value = second.poll.return_value = None
         try:
-            with patch('experiments.sam_audio.benchmark_worker.subprocess.Popen',side_effect=[first,second]), \
+            with patch('backend.sam_worker.subprocess.Popen',side_effect=[first,second]), \
                  patch.object(worker,'_receive',side_effect=[{'ready':True},ValueError('crash'),{'ready':True},{'ok':True}]):
                 with self.assertRaises(ValueError):
                     worker.run('source','first','saxophone','base',{})
@@ -127,11 +148,13 @@ class RepairTests(unittest.TestCase):
                 folder=root/'fixture'/f'{signature}_abcd'
                 folder.mkdir(parents=True)
                 file=folder/'target.wav';file.write_bytes(b'target')
+                residual=folder/'residual.wav';residual.write_bytes(b'residual')
                 write_json(folder/'manifest.json',dict(model='sam-audio-base-fp16',prompt='saxophone',
                            source_sha256=checksum,settings=SAM_CACHE_SETTINGS,cache_version=SAM_CACHE_VERSION,
-                           layers=[dict(file=file.name,sha256=digest(file))]))
+                           layers=[dict(id='target',file=file.name,sha256=digest(file)),
+                                   dict(id='residual',file=residual.name,sha256=digest(residual))]))
             cached()
-            with patch('backend.layers.subprocess.run',side_effect=OSError('test prevents inference')) as run:
+            with patch('backend.layers.SAM_WORKER.run',side_effect=OSError('test prevents inference')) as run:
                 self.assertTrue(service.run('fixture',source,'sam','saxophone')[2])
                 run.assert_not_called()
                 with patch('backend.layers.SAM_CACHE_VERSION','changed'):
@@ -156,12 +179,34 @@ class RepairTests(unittest.TestCase):
                 write_json(staging/'manifest.json',dict(source_sha256=input_hash))
                 residual.write_bytes(b'changed during read')
 
-            with patch('backend.layers.subprocess.run',side_effect=mutate_input):
+            with patch('backend.layers.SAM_PERSIST',False), patch('backend.layers.subprocess.run',side_effect=mutate_input):
                 with self.assertRaises(HTTPException) as raised:
                     service.run('fixture',residual,'sam','saxophone')
             self.assertEqual(raised.exception.status_code,409)
             self.assertEqual(service.manifests('fixture'),{})
             self.assertEqual(digest(source),original)
+
+    def test_successful_sam_process_without_wav_pair_does_not_replace_background(self):
+        with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as temp, patch('backend.layers.STORE',Path(temp)):
+            root=Path(temp)
+            source=root/'source.wav'
+            source.write_bytes(b'fixture')
+            service=LayerService(lambda _:source)
+            background=dict(run='demucs',file='other.wav',background=True)
+            original=root/'fixture'/'demucs'
+            original.mkdir(parents=True)
+            input_audio=original/'other.wav'
+            input_audio.write_bytes(b'demucs residual')
+            state=dict(composition=[background])
+            attempt=dict(prompt='saxophone',instrument='saxophone',status='running')
+            with patch.object(service,'run',return_value=('phantom',{'quality':{'accepted':True},'layers':[]},False)), \
+                 patch.object(service,'quality') as quality:
+                service.peel('fixture',state,attempt)
+                quality.assert_not_called()
+            self.assertEqual(attempt['status'],'failed')
+            self.assertIn('both WAVs',attempt['reason'])
+            self.assertEqual(state['composition'],[background])
+            self.assertEqual(input_audio.read_bytes(),b'demucs residual')
 
 
 if __name__ == '__main__':

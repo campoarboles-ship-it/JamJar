@@ -8,6 +8,8 @@ import uuid
 import wave
 from concurrent.futures import ThreadPoolExecutor,as_completed
 from threading import Lock
+from time import perf_counter
+from datetime import datetime, timezone
 from backend.layers import LayerService,router,write_json
 from backend.storage import ROOT,DATA_DIR
 
@@ -48,6 +50,7 @@ def batch_path(batch_id):
 
 def read_batch(path):
     result=json.loads(path.read_text())
+    result.setdefault('created_at',datetime.fromtimestamp(path.stat().st_ctime,timezone.utc).isoformat())
     if result['status']=='running' and result['id'] not in ACTIVE_BATCHES:
         result['status']='interrupted'
     known={row['id']:row for row in GENERATED if row.get('batch_id')==result['id']}
@@ -61,12 +64,17 @@ def generation_batches():
                                                    key=lambda p:p.stat().st_mtime,reverse=True)]
 
 @app.get('/api/generation-batches/{batch_id}')
-def generation_batch(batch_id: uuid.UUID):
+def generation_batch(batch_id: uuid.UUID, include_references: bool=False):
     path=batch_path(batch_id)
     if not path.exists():
         raise HTTPException(404,'Unknown generation batch')
     with INDEX_LOCK:
-        return read_batch(path)
+        batch = read_batch(path)
+        known = {row['id']:row for row in GENERATED if row.get('batch_id')==batch['id']} if include_references else {}
+    if include_references:
+        batch['references'] = [_public_sound(known[id]) for id in batch['reference_ids']
+                               if id in known and (ROOT/known[id]['path']).is_file()]
+    return batch
 
 
 def _save_generated() -> None:
@@ -209,6 +217,7 @@ def generate(request: GenerateRequest):
     batch_id=request.batch_id or uuid.uuid4()
     path=batch_path(batch_id)
     batch=dict(id=batch_id.hex,prompt=prompt,count=request.count,duration=request.duration,
+               created_at=datetime.now(timezone.utc).isoformat(),
                status='running',reference_ids=[],errors=[])
     with INDEX_LOCK:
         if path.exists():
@@ -218,7 +227,9 @@ def generate(request: GenerateRequest):
         ACTIVE_BATCHES.add(batch_id.hex)
 
     references: dict[int,dict] = {}
+    queued_since = perf_counter()
     def one(index):
+        queue_seconds = perf_counter()-queued_since
         sound_id = f"generated_{uuid.uuid4().hex[:12]}"
         target = GENERATED_DIR / f"{sound_id}.wav"
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
@@ -237,11 +248,12 @@ def generate(request: GenerateRequest):
             "batch_order": index,
             "generation": {"duration_seconds": report.get("submission_to_completion_seconds"),
                            "audio_metadata": report.get("audio_metadata"),
+                           "timings": {k:report.get(k) for k in ('provider_wait_observed_seconds','download_seconds',
+                                                                 'wav_write_validation_seconds')},
+                           "queue_seconds": queue_seconds,
                            "sha256": report.get("sha256")},
         }
-        with INDEX_LOCK:
-            GENERATED.append(item)
-            _save_generated()
+        register_combination(item)
         return _public_sound(item), None
     try:
         futures = {GENERATION_POOL.submit(one, index):index for index in range(request.count)}
