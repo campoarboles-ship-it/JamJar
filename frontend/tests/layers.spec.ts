@@ -37,12 +37,17 @@ test('composable inspiration and cached Music Layers journey',async({page})=>{
  await page.getByRole('button',{name:'Reset mix'}).click();
  await expect(page.getByRole('button',{name:'Mute drums',exact:true})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Pause layers',exact:true}).click();
+ await page.getByLabel('Search in',{exact:true}).selectOption('original');
  await page.getByLabel('Instrument description').fill('  ACOUSTIC guitar ');
  const cached=page.waitForResponse(r=>r.url().endsWith('/extract'));
  await page.getByRole('button',{name:'Extract instrument',exact:true}).click();
  expect((await (await cached).json()).cached).toBe(true);
- await expect(page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true}).click();
- await page.getByRole('button',{name:'Play layers',exact:true}).click();
- await page.getByRole('button',{name:'Pause layers',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true})).toHaveCount(0);
+ await page.getByText('Search details and audio',{exact:true}).click();
+ await expect(page.getByText('acoustic guitar · Original mix',{exact:true})).toBeVisible();
+ const target=page.locator('.attempt-review').filter({hasText:'acoustic guitar · Original mix'})
+  .getByText('Estimated target',{exact:true}).locator('audio');
+ await expect(target).toBeVisible();
+ await target.evaluate(async (audio:HTMLAudioElement)=>{await audio.play()});
+ await expect.poll(()=>target.evaluate((audio:HTMLAudioElement)=>audio.currentTime)).toBeGreaterThan(0);
 });

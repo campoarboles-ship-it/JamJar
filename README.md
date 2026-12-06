@@ -1,5 +1,7 @@
 # JamJar
 
+The repair adds shared layer search details, separate auditions for overlapping extractions, and a real Add Instrument request that saves a transformed full mix as a separate Moodboard reference. Add Instrument requires explicit upload and credit consent. It does not create an independent accompaniment layer. See the [repair checklist and listening comparisons](docs/evidence/jamjar-repair.md).
+
 Milestone 8 prepares layers locally when a reference is saved. In Combine, Play starts a shared audition and Unmask adds another layer at its current position. Layer timing provides independent offsets. Advanced alignment can repeat a chosen region to 15 seconds. See [listening results and controls](docs/evidence/milestone8.md).
 
 Milestone 7 adds compatibility review before rendering, key/mode corrections and Preserve original pitch in Advanced alignment. Review [findings](docs/evidence/milestone7.md) and [local listening pairs](data/milestone7/listen.html). Startup commands are unchanged. Default musical matching is not demonstrated to improve; use warnings and auditions to guide correction.
@@ -8,15 +10,15 @@ Milestone 6: audition individual ingredients, select timing/harmony leaders and 
 
 Milestone 5: select 2+ Moodboard references → Combine → choose ingredients and adaptation → preview → Save to Moodboard. Combination is local and makes no Stability calls. Install its isolated dependencies once: `python3.11 -m venv backend/.combine-venv`, then `backend/.combine-venv/bin/pip install -r backend/combine-requirements.txt`. Existing frontend/backend startup commands remain unchanged. See [combination evidence](docs/evidence/milestone5.md).
 
-Milestone 4.1 adds automatic Music Layers discovery. Open a saved reference to see cached Demucs stems; JamJar uses the original generation prompt, then the annotation, to search for up to two missing instruments in Background / Other with the existing SAM Base model. Prompt mentions are search evidence, not proof of an audible instrument. Failed signal checks leave the residual unchanged. Manual “Find another instrument” remains available.
+Milestone 4.1 adds automatic Music Layers discovery. Open a saved reference to see cached Demucs stems; JamJar uses the annotation, then the original generation prompt, to search for up to two missing instruments in Background / Other with the existing SAM Base model. Prompt mentions are search evidence, not proof of an audible instrument. Failed signal checks leave the residual unchanged. Manual “Find another instrument” remains available.
 
-Milestone 4 adds **Open Music Layers** on saved Moodboard cards. Separate with Demucs, then use shared play/pause/seek, volume, mute, solo, remove/restore and reset. **Find another instrument** invokes installed SAM Base; custom targets/residuals start muted for audition. Quiet stems are hidden until **Show all layers** is checked. Outputs cache under `data/separated/`. Set `JAMJAR_SAM_MODEL=small` before starting the backend for the optional existing Small model. Existing startup commands are unchanged. Generation now accepts 2/5/10/20 with at most two requests running concurrently; `/?demo=1` spends no credits. See [Milestone 4 evidence](docs/evidence/milestone4.md).
+Milestone 4 adds **Open Music Layers** on saved Moodboard cards. Separate with Demucs, then use shared play/pause/seek, volume, mute, solo, remove/restore and reset. **Find another instrument** invokes installed SAM Base; original-mix and dedicated-stem extractions are separate auditions. Quiet stems are hidden until **Show all layers** is checked. Outputs cache under `data/separated/`. Set `JAMJAR_SAM_MODEL=small` before starting the backend for the optional existing Small model. Existing startup commands are unchanged. Generation now accepts 2/5/10/20 with at most two requests running concurrently; `/?demo=1` spends no credits. See [Milestone 4 evidence](docs/evidence/milestone4.md).
 
 **Current brand and Milestone 3:** JamJar — "unseal your sound." Official logo: `frontend/public/brand/jamjar-logo.png`. Creative Brief → real Stable Audio generation → Sound Discovery → Moodboard is functional locally. Use `/?demo=1` for fixture-only rehearsal without API charges.
 
 JamJar is an AI-powered creative exploration and music pre-production web application. Start with a written vision, explore musical interpretations, collect favourite ideas, and develop a layered sketch with reusable creative lineage.
 
-**Current status: Milestone 3 real generation implemented.** The app can generate two 15-second Stable Audio references server-side, serve immutable local WAVs, and keep annotations and saved references across refresh. Later workflow pages remain upcoming.
+**Current status:** Creative Brief, Discovery, Moodboard, Music Layers, Combine and transformed-mix generation are available locally. Voice and export remain future workflows.
 
 ## Run the local application
 
@@ -36,7 +38,7 @@ cd "/Users/santiagocampo/Documents/ChatGPT/Music Tech Hackathon"
 npm --prefix frontend run dev
 ```
 
-Open http://127.0.0.1:5173. Stop each server with Ctrl+C. Vite proxies `/api` to FastAPI. No API credential is loaded or required for this milestone.
+Open [JamJar](http://127.0.0.1:5173). Stop each server with Ctrl+C. Vite proxies `/api` to FastAPI. Live generation reads `STABILITY_API_KEY` from the project-root `.env`. The [demo](http://127.0.0.1:5173/?demo=1) uses local audio without charges.
 
 Dependencies are installed in isolated `backend/.venv` and `frontend/node_modules`. On a fresh checkout, use Python 3.11 and Node 22.12+:
 
