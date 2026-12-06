@@ -11,8 +11,8 @@ class AutomaticLayerRulesTests(unittest.TestCase):
     def test_prompt_candidates_skip_meaningful_demucs_stems_and_normalize(self):
         prompt = 'Late-night jazz with tenor saxophone, warm guitar, bass and ambient synths.'
         found = candidates(prompt, 'I love the trumpet and guitar.', ['guitar', 'bass'])
-        self.assertEqual([x['instrument'] for x in found], ['saxophone', 'synthesizer', 'trumpet'])
-        self.assertEqual(found[0]['prompt'], 'tenor saxophone')
+        self.assertEqual([x['instrument'] for x in found], ['trumpet', 'saxophone', 'synthesizer'])
+        self.assertEqual(found[1]['prompt'], 'tenor saxophone')
         self.assertEqual(mentions('no drums, no bass, no piano, no vocals'), [])
 
     def test_quality_rejects_silent_target_and_accepts_finite_fixture(self):

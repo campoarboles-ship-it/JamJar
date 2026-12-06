@@ -1,6 +1,11 @@
 import {useEffect,useState} from 'react';
 
-export type Preparation = {status:'idle'|'queued'|'running'|'completed'|'failed';detail?:string};
+export type Preparation = {status:'idle'|'queued'|'running'|'completed'|'failed';stage?:'basic'|'additional';candidate?:string;detail?:string};
+export function preparationLabel(job:Preparation){
+ if(job.stage==='additional')return job.candidate?`Looking for ${job.candidate}…`:'Looking for additional instruments…';
+ const labels={idle:'Layers not prepared',queued:'Layers queued',running:'Preparing basic layers…',completed:'Layers ready',failed:'Layer preparation failed'};
+ return job.detail||labels[job.status];
+}
 
 export async function requestPreparation(id:string,annotation:string,retry=false):Promise<Preparation> {
  const response=await fetch(`/api/references/${id}/preparation?retry=${retry}`,{
@@ -25,7 +30,6 @@ export function PreparationStatus({id,annotation}:{id:string;annotation:string})
   void refresh();const timer=setInterval(refresh,1800);
   return()=>{active=false;clearInterval(timer)};
  },[id]);
- const labels={idle:'Layers not prepared',queued:'Layers queued',running:'Preparing layers…',completed:'Layers ready',failed:'Layer preparation failed'};
- return <p className="provenance"><span role="status">{job.detail||labels[job.status]}</span>{(job.status==='failed'||job.status==='idle')&&
+ return <p className="provenance"><span role="status">{preparationLabel(job)}</span>{(job.status==='failed'||job.status==='idle')&&
   <> <button onClick={()=>void requestPreparation(id,annotation,true).then(setJob).catch(()=>setJob({status:'failed'}))}>{job.status==='failed'?'Retry layers':'Prepare layers'}</button></>}</p>;
 }

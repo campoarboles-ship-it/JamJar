@@ -16,3 +16,7 @@ node_modules/
 frontend/dist/
 frontend/test-results/
 .combine-venv/
+experiments/sam_audio/runs/**/target.wav
+experiments/sam_audio/runs/**/residual.wav
+experiments/sam_audio/runs/controlled_cc0/*_truth.wav
+experiments/sam_audio/runs/controlled_cc0/mix.wav

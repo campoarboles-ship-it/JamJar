@@ -8,9 +8,9 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from backend.instruments import candidates
+from backend.storage import ROOT,DATA_DIR
 
-ROOT = Path(__file__).resolve().parents[1]
-STORE = ROOT / 'data/separated'
+STORE = DATA_DIR/'separated'
 SAM_MODEL = os.environ.get('JAMJAR_SAM_MODEL', 'base')
 MODEL_LOCK = Lock()
 MAX_AUTO_ATTEMPTS = 2
@@ -92,21 +92,37 @@ class LayerService:
             item['usable'] = item['visible'] and not item['audition']
             if show_all or item['visible']:
                 layers.append(item)
-        return dict(layers=layers, analysis=state)
+        revision = hashlib.sha256(json.dumps(layers,sort_keys=True).encode()).hexdigest()[:16]
+        return dict(layers=layers, analysis=state, revision=revision)
 
     def preparation(self, sound_id, annotation='', enqueue=False, retry=False):
-        key = (self.source(sound_id), digest(self.source(sound_id)))
+        path = self.source(sound_id)
+        key = (sound_id, path, digest(path))
         with PREPARATION_LOCK:
             existing = PREPARATIONS.get(key)
             if existing and existing['status'] in ('queued', 'running'):
                 return dict(existing)
             catalog = self.catalog(sound_id)
-            if any(layer.get('usable') for layer in catalog['layers']) or (
+            ready = any(layer.get('usable') for layer in catalog['layers']) or (
                 catalog['analysis'] and any(layer.get('audio_url') and not layer.get('audition')
                                             for layer in catalog['layers'])
+            )
+            state = catalog['analysis']
+            if state:
+                self.pending(sound_id,state,annotation or state.get('annotation_snapshot',''))
+            needs_discovery = bool(state and state.get('next_candidate')) or bool(
+                not state and ready and candidates(self.metadata(sound_id).get('prompt'),annotation,
+                    {layer['name'].lower() for layer in catalog['layers'] if layer.get('usable')}))
+            interrupted = bool(state and any(a['status']=='running' for a in state.get('attempts',[])))
+            if existing and existing['status']=='failed' and not retry:
+                return dict(existing)
+            if ready and not (needs_discovery or interrupted) and not (
+                retry and state and any(a['status']=='failed' for a in state.get('attempts',[]))
             ):
                 return dict(existing or {}, status='completed',cached=True)
-            if not enqueue or existing and existing['status']=='failed' and not retry:
+            if not enqueue:
+                if interrupted:
+                    return dict(status='failed',detail='Discovery was interrupted. Retry to continue from the cached layers.')
                 return dict(existing or {'status':'idle'})
             if sum(job['status'] in ('queued','running') for job in PREPARATIONS.values()) >= MAX_PREPARATIONS:
                 return dict(status='failed', detail='The local layer queue is full. Retry when it clears.')
@@ -115,12 +131,32 @@ class LayerService:
 
             def prepare():
                 with PREPARATION_LOCK:
-                    PREPARATIONS[key] = dict(status='running')
+                    PREPARATIONS[key] = dict(status='running',stage='basic')
                 try:
+                    if digest(path)!=key[2]:
+                        raise ValueError('Source changed before preparation')
                     result = self.analyze(sound_id, annotation, first_pass_only=True)
-                    finished = dict(status='completed', cached=result['cached'])
+                    cached=result['cached']
+                    state=result.get('analysis')
+                    baseline_failures=sum(a['status']=='failed' for a in (state or {}).get('attempts',[]))
+                    for step in range(MAX_AUTO_ATTEMPTS):
+                        if not state or state['complete'] and not (retry and step==0 and baseline_failures):
+                            break
+                        with PREPARATION_LOCK:
+                            PREPARATIONS[key] = dict(status='running',stage='additional',
+                                candidate=(state.get('next_candidate') or {}).get('instrument'))
+                        if digest(path)!=key[2]:
+                            raise ValueError('Source changed during preparation')
+                        result=self.analyze(sound_id,annotation or state.get('annotation_snapshot',''),retry_failed=retry and step==0)
+                        state=result['analysis']
+                        cached=cached and result['cached']
+                    if sum(a['status']=='failed' for a in (state or {}).get('attempts',[]))>baseline_failures or (
+                        retry and any(a['status']=='failed' for a in (state or {}).get('attempts',[]))
+                    ):
+                        raise ValueError('Additional instrument search failed')
+                    finished = dict(status='completed',cached=cached)
                 except Exception:
-                    finished = dict(status='failed', detail='Layer preparation failed. Your original is available. Retry to run it again.')
+                    finished = dict(status='failed', detail='Layer preparation stopped. Your original and any prepared layers are safe. Retry to continue.')
                 with PREPARATION_LOCK:
                     PREPARATIONS[key] = dict(finished, elapsed_seconds=time.perf_counter()-requested)
 
@@ -129,6 +165,7 @@ class LayerService:
 
     def run(self, sound_id, path, kind, prompt='', model=SAM_MODEL):
         prompt = ' '.join(prompt.lower().split())
+        root_hash=digest(self.source(sound_id))
         signature = hashlib.sha256((digest(path)+kind+prompt+model).encode()).hexdigest()[:20]
         parent = STORE / sound_id
         parent.mkdir(parents=True, exist_ok=True)
@@ -149,7 +186,9 @@ class LayerService:
             raise HTTPException(502, 'Layer extraction failed. Your original and existing layers are safe.') from None
         manifest = folder/'manifest.json'
         data = json.loads(manifest.read_text())
-        data.update(root_sha256=digest(self.source(sound_id)), parent_sound_id=sound_id,
+        if digest(self.source(sound_id))!=root_hash:
+            raise ValueError('Source changed during model processing')
+        data.update(root_sha256=root_hash, parent_sound_id=sound_id,
                     input_asset=str(path.relative_to(ROOT)))
         write_json(manifest, data)
         return folder.name, data, False
@@ -166,20 +205,22 @@ class LayerService:
         return data['quality']
 
     def pending(self, sound_id, state, annotation):
-        if self.metadata(sound_id).get('lineage',{}).get('operation') == 'transformation + mixing':
+        if ((self.metadata(sound_id).get('lineage') or {}).get('operation') == 'transformation + mixing'
+                or not any(ref.get('background') for ref in state['composition'])):
             state.update(complete=True,next_candidate=None)
             return
         prompt = self.metadata(sound_id).get('prompt') or ''
         found = candidates(prompt, annotation, state['meaningful'])
-        attempted = {x['instrument'] for x in state['attempts']}
+        attempted = {x['instrument'] for x in state['attempts'] if x['status']!='running'}
         remaining = [x for x in found if x['instrument'] not in attempted]
         state.update(candidates=found, annotation_snapshot=annotation, prompt_snapshot=prompt)
-        state['next_candidate'] = remaining[0] if remaining and len(state['attempts']) < MAX_AUTO_ATTEMPTS else None
+        state['next_candidate'] = remaining[0] if remaining and len(attempted) < MAX_AUTO_ATTEMPTS else None
         state['complete'] = state['next_candidate'] is None
 
-    def analyze(self, sound_id, annotation, first_pass_only=False):
+    def analyze(self, sound_id, annotation, first_pass_only=False, retry_failed=False):
         start = time.perf_counter()
         with MODEL_LOCK:
+            source_hash=digest(self.source(sound_id))
             state = self.state(sound_id)
             if state is None:
                 run, data, cached = self.run(sound_id, self.source(sound_id), 'demucs')
@@ -193,19 +234,23 @@ class LayerService:
                     if old['model'].startswith('sam') and old['source_sha256']==state['source_sha256']:
                         state['auditions'].extend(dict(run=old_run, file=x['file'], audition=True) for x in old['layers'])
                 self.pending(sound_id, state, annotation)
+                if digest(self.source(sound_id))!=source_hash:raise ValueError('Source changed during separation')
                 self.save(sound_id, state)
                 return dict(**self.catalog(sound_id), cached=cached)
             if first_pass_only:
-                return dict(**self.catalog(sound_id), cached=True)
+                self.pending(sound_id,state,annotation or state.get('annotation_snapshot',''))
+                return dict(layers=self.catalog(sound_id)['layers'], analysis=state, cached=True)
+            state['attempts']=[a for a in state['attempts'] if a['status']!='running' and
+                               not (retry_failed and a['status']=='failed')]
             self.pending(sound_id, state, annotation)
             candidate = state['next_candidate']
             if candidate:
                 attempt = dict(candidate, status='running')
                 state['attempts'].append(attempt)
-                self.save(sound_id, state)
                 self.peel(sound_id, state, attempt)
                 state['total_analysis_seconds'] += time.perf_counter()-start
                 self.pending(sound_id, state, annotation)
+            if digest(self.source(sound_id))!=source_hash:raise ValueError('Source changed during separation')
             self.save(sound_id, state)
             return dict(**self.catalog(sound_id), cached=candidate is None)
 
@@ -235,39 +280,27 @@ class LayerService:
             if input_source == 'residual' and state and any(x.get('background') for x in state['composition']):
                 old = next((x for x in state['manual_attempts']+state['attempts'] if x['prompt']==prompt and x['status']=='accepted'), None)
                 if old: return dict(**self.catalog(sound_id), cached=True)
-                # Preserve M4's exact original-mix cache when a caller now prefers
-                # the residual. The old result remains an audition and is never
-                # promoted into the active composition automatically.
-                root_hash = digest(self.source(sound_id))
-                original_cached = next((
-                    (run, data) for run, data in self.manifests(sound_id).items()
-                    if data.get('model') == 'sam-audio-base-fp16'
-                    and data.get('source_sha256') == root_hash
-                    and data.get('prompt', '').strip().lower() == prompt
-                ), None)
-                if original_cached:
-                    run, data = original_cached
-                    state['auditions'] = [x for x in state['auditions'] if x['run'] != run]
-                    state['auditions'].extend(dict(run=run, file=x['file'], audition=True) for x in data['layers'])
-                    self.save(sound_id, state)
-                    return dict(**self.catalog(sound_id), cached=True)
                 background = next(x for x in state['composition'] if x.get('background'))
                 previous = next((x for x in state['manual_attempts'] if x['prompt']==prompt and x.get('background')==background), None)
                 if previous: return dict(**self.catalog(sound_id), cached=True, extraction=previous)
                 attempt = dict(prompt=prompt, instrument=prompt, evidence='manual', background=dict(background))
                 self.peel(sound_id, state, attempt)
                 state['manual_attempts'].append(attempt)
+                if digest(self.source(sound_id))!=state['source_sha256']:
+                    raise HTTPException(409,'Source changed during extraction. Try the current reference again.')
                 self.save(sound_id, state)
                 return dict(**self.catalog(sound_id), cached=attempt.get('cached', False), extraction=attempt)
+            if input_source=='residual':
+                raise HTTPException(409,'No background layer is ready. Prepare layers or explicitly choose Original mix (audition).')
             run, data, cached = self.run(sound_id, self.source(sound_id), 'sam', prompt)
             if state:
                 state['auditions'] = [x for x in state['auditions'] if x['run']!=run] + [dict(run=run, file=x['file'], audition=True) for x in data['layers']]
                 self.save(sound_id, state)
             return dict(**self.catalog(sound_id), cached=cached)
 
-def router(source, metadata=lambda _: {}):
+def router(source, metadata=lambda _: {}, service=None):
     api = APIRouter()
-    service = LayerService(source, metadata)
+    service = service or LayerService(source, metadata)
     class Analysis(BaseModel):
         annotation: str = Field(default='', max_length=10000)
     class Extraction(BaseModel):

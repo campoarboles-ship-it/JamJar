@@ -37,6 +37,7 @@ test('composable inspiration and cached Music Layers journey',async({page})=>{
  await page.getByRole('button',{name:'Reset mix'}).click();
  await expect(page.getByRole('button',{name:'Mute drums',exact:true})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Pause layers',exact:true}).click();
+ await page.getByLabel('Search in',{exact:true}).selectOption('original');
  await page.getByLabel('Instrument description').fill('  ACOUSTIC guitar ');
  const cached=page.waitForResponse(r=>r.url().endsWith('/extract'));
  await page.getByRole('button',{name:'Extract instrument',exact:true}).click();
