@@ -26,13 +26,15 @@ export function useIngredientAudition(layers:AuditionLayer[],delays:Record<strin
  }
  useEffect(()=>{
   const pause=()=>{player.current?.pause();setPlaying(false)};
+  const another=(event:Event)=>{if((event as CustomEvent).detail!==player.current)pause()};
   document.addEventListener('play',pause,true);
+  document.addEventListener('jamjar:audition',another);
   const timer=setInterval(()=>{
    const engine=player.current;if(!engine)return;
    const current=engine.position();setPosition(current);
    if(engine.playing&&current>=engine.duration)pause();
   },60);
-  return()=>{document.removeEventListener('play',pause,true);clearInterval(timer);player.current?.close();player.current=null};
+  return()=>{document.removeEventListener('play',pause,true);document.removeEventListener('jamjar:audition',another);clearInterval(timer);player.current?.close();player.current=null};
  },[]);
  useEffect(()=>{
   const engine=player.current;
@@ -50,6 +52,7 @@ export function useIngredientAudition(layers:AuditionLayer[],delays:Record<strin
    if(engine!==player.current)return;
    for(const layer of layers)engine.setDelay(layer.id,delays[layer.id]||0,controls.current);
    document.querySelectorAll('audio').forEach(audio=>audio.pause());
+   document.dispatchEvent(new CustomEvent('jamjar:audition',{detail:engine}));
    const next=Object.fromEntries(layers.map(layer=>[layer.id,{
     ...(controls.current[layer.id]||defaultControls),solo:false,mute:layer.id!==id,
    }]));
@@ -57,7 +60,12 @@ export function useIngredientAudition(layers:AuditionLayer[],delays:Record<strin
   }catch{setError('Could not play these layers. Check that their audio files are available.');setPlaying(false)}
   finally{setLoading(false)}
  }
- return {mix,change,toggleMute,play,position,playing,loading,error,duration:player.current?.duration||0,
+ function switchTo(id:string){
+  if(!player.current?.playing){void play(id);return}
+  update(Object.fromEntries(Object.entries(controls.current).map(([key,value])=>
+   [key,{...value,solo:false,mute:key!==id}])));
+ }
+ return {mix,change,toggleMute,play,switchTo,position,playing,loading,error,duration:player.current?.duration||0,
   pause:()=>{player.current?.pause();setPlaying(false)},
   seek:(value:number)=>{void player.current?.seek(value,controls.current);setPosition(value)},
  };

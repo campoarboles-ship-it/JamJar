@@ -1,5 +1,16 @@
 # JamJar — proposed implementation milestones
 
+## Layer workflow milestone
+
+- [x] Review and promote cached SAM candidates across instruments, with synchronized comparison, retained signal decisions and undo.
+- [x] Compare the approved text-only accompaniment in context and verify the separate acceptance path with an independent test signal.
+- [x] Carry typed counts and durations through batch history and combination lineage.
+- [x] Record, upload and save local voice notes and audition them in Combine.
+- [x] Check desktop and mobile first-paint styling, including the new voice and instrument controls.
+- [ ] Listen to judge the real accompaniment’s isolation, alignment and fit. Verify fractional duration against the live provider in a future approved batch.
+
+See the [layer workflow evidence](docs/evidence/jamjar-layer-workflow.md).
+
 ## Application completion
 
 - [x] Verify the pre-milestone branch and preserve the live library while testing isolated copies.

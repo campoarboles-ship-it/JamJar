@@ -26,3 +26,5 @@
 
 .add-instrument details ul{display:grid;gap:8px;padding:0;list-style:none}
 .add-instrument details li button{text-align:left;overflow-wrap:anywhere}
+.ingredient-form,.ingredient-form fieldset{grid-template-columns:minmax(0,1fr)}
+.stacked-field,.stacked-field>select,.stacked-field>input,.instrument-grid,.shared-audition strong{min-width:0;max-width:100%;overflow-wrap:anywhere}

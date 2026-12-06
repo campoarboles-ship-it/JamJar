@@ -19,9 +19,10 @@ def resolve_target(requested, parents, timing_anchor, row, project_default=DEFAU
         return requested
     ordered = ([timing_anchor] if timing_anchor in parents else []) + [id for id in parents if id != timing_anchor]
     for id in ordered:
-        render = ((row(id).get('lineage') or {}).get('render') or {})
-        target = render.get('duration_target')
-        if isinstance(target, (int,float)) and 3 <= target <= 60:
+        sound = row(id)
+        render = ((sound.get('lineage') or {}).get('render') or {})
+        target = render.get('duration_target', sound.get('target_duration_seconds'))
+        if isinstance(target, (int,float)) and 1 <= target <= 380:
             return target
     return project_default
 
@@ -40,9 +41,9 @@ class Request(BaseModel):
     time_factors:dict[str,float]=Field(default_factory=dict)
     offsets:dict[str,float]=Field(default_factory=dict)
     region_start:float=Field(default=0,ge=0,le=10)
-    region_seconds:float|None=Field(default=None,ge=3,le=60)
-    target_duration_seconds:float|None=Field(default=None,ge=3,le=60)
-    project_duration_seconds:float=Field(default=DEFAULT_DURATION_SECONDS,ge=3,le=60)
+    region_seconds:float|None=Field(default=None,ge=1,le=380)
+    target_duration_seconds:float|None=Field(default=None,ge=1,le=380)
+    project_duration_seconds:float=Field(default=DEFAULT_DURATION_SECONDS,ge=1,le=380)
     extend_loop:bool=False
     keys:dict[str,dict]=Field(default_factory=dict)
     preserve_pitch:bool=False
@@ -94,7 +95,6 @@ def router(row,public,register,service=None):
                 components.append(dict(sound_id=choice.sound_id,layer_id=choice.layer_id,name=layer['name'],path=str(path),source_path=str(ROOT/row(choice.sound_id)['path']),sha256=digest(path),residual=layer['residual'],silent=layer['silent'],duration=layer['duration'],delay_seconds=choice.delay_seconds,desync=choice.desync,annotation=request.annotations.get(choice.sound_id,''),parent_title=row(choice.sound_id)['title']))
             recipe=request.model_dump()
             recipe['target_duration_seconds'] = resolve_target(request.target_duration_seconds,parents,request.timing_anchor,row,request.project_duration_seconds)
-            recipe['region_seconds'] = request.region_seconds or recipe['target_duration_seconds']
             for correction in request.keys.values():
                 if correction.get('tonic') not in range(12) or correction.get('mode') not in ('major','minor'): raise HTTPException(422,'Choose a valid key and mode.')
             estimates={}
@@ -114,7 +114,7 @@ def router(row,public,register,service=None):
                 try: subprocess.run([str(ROOT/'backend/.combine-venv/bin/python'),str(ROOT/'backend/combine_runner.py'),str(folder)],check=True,capture_output=True,timeout=240)
                 except subprocess.CalledProcessError as error:
                     if b'Not enough common audio' in error.stderr:
-                        raise HTTPException(422,'Less than three seconds overlap. Move the region earlier or reduce the source offsets.') from None
+                        raise HTTPException(422,'Too little audio overlaps. Move the region earlier or reduce the source offsets.') from None
                     raise HTTPException(502,'Could not render these layers. Your recipe is retained. Try a shorter region.') from None
                 except (OSError,subprocess.TimeoutExpired):
                     raise HTTPException(502,'The local renderer is unavailable or timed out. Your recipe is retained.') from None

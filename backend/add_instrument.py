@@ -1,6 +1,8 @@
 """Explicitly approved, single-submission transformations of local references."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import subprocess
+from typing import Literal
 from threading import Lock
 import uuid
 import wave
@@ -9,7 +11,10 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from backend.layers import digest, write_json
+from backend.layers import MODEL_LOCK, digest, write_json
+import backend.layers as layer_storage
+from backend.layer_review import asset, measure, publish
+from backend.voice import base_layer
 from backend.storage import DATA_DIR, ROOT
 from experiments.add_instrument_pilot import AudioPilot
 from experiments.test_generation import now, read_api_key, validate_key
@@ -26,6 +31,12 @@ class Request(BaseModel):
     instruments: list[str] = Field(min_length=1, max_length=8)
     role: str = Field(default='', max_length=300)
     approve_upload_and_cost: bool
+    mode: Literal['transformed_mix','independent_candidate'] = 'transformed_mix'
+
+
+class Acceptance(BaseModel):
+    confirmed: bool
+    offset: float = Field(default=0,ge=-2,le=2)
 
 
 def transform(source, folder, job):
@@ -34,10 +45,23 @@ def transform(source, folder, job):
         raise ValueError('Stability API credentials are unavailable locally.')
     if digest(source) != job['source_sha256']:
         raise ValueError('The source changed before submission.')
+    independent = job['kind']=='independent_candidate'
+    if independent:
+        try:
+            result = subprocess.check_output([str(ROOT/'backend/.combine-venv/bin/python'),
+                str(ROOT/'backend/combine_runner.py'),'--inspect',str(source)],timeout=45)
+            analysis = json.loads(result)
+            bpm,key_label = analysis.get('bpm'),analysis.get('key_label')
+            if bpm and bpm>0 and not job.get('voice_source'):
+                job['settings']['prompt'] += f' Aim for approximately {bpm:.1f} BPM.'
+            if key_label and analysis.get('key_confidence',0)>=.7 and not job.get('voice_source'):
+                job['settings']['prompt'] += f' Use {key_label}.'
+        except (OSError,ValueError,subprocess.SubprocessError):
+            pass
     report = dict(created_at=now(), max_calls=1, source_sha256=job['source_sha256'],
                   sounds={'mix': dict(parameters=job['settings'], status='not_submitted',events=[],
                                       target_path=str(folder/'preview.wav'), parent_sound_ids=[job['source_id']])})
-    experiment = AudioPilot(key,folder/'provider.json',report,source=source,timeout=150)
+    experiment = AudioPilot(key,folder/'provider.json',report,source=None if independent else source,timeout=150)
     try:
         experiment.run_sound('mix')
     finally:
@@ -49,7 +73,7 @@ def transform(source, folder, job):
                                                         'wav_write_validation_seconds') if field in item})
 
 
-def router(row, public, register, metadata):
+def router(row, public, register, metadata, service):
     api = APIRouter(prefix='/api/add-instrument')
 
     def load(id):
@@ -84,7 +108,7 @@ def router(row, public, register, metadata):
     @api.post('',status_code=202)
     def submit(request: Request):
         if not request.approve_upload_and_cost:
-            raise HTTPException(422,'Approve one audio upload and up to eight credits first.')
+            raise HTTPException(422,'Approve the selected mode and up to eight credits first.')
         names = list(dict.fromkeys(' '.join(name.lower().split()) for name in request.instruments))
         if not all(0<len(name)<=60 for name in names):
             raise HTTPException(422,'Use a name of up to 60 characters for each instrument.')
@@ -93,7 +117,7 @@ def router(row, public, register, metadata):
             folder = STORE/request.id.hex
             if folder.exists():
                 _, job = load(request.id)
-                if (job['source_id'],job['instruments'],job['role']) != (request.source_id,names,role):
+                if (job['source_id'],job['instruments'],job['role'],job['kind']) != (request.source_id,names,role,request.mode):
                     raise HTTPException(409,'This request ID already belongs to a different submission.')
                 return response(job)
             if ACTIVE:
@@ -102,20 +126,27 @@ def router(row, public, register, metadata):
             if item.get('simulated') or (item.get('lineage') or {}).get('simulated'):
                 raise HTTPException(422,'Choose a real soundtrack to transform.')
             source = ROOT/item['path']
-            duration = round(metadata(request.source_id)[0])
-            if not 12<=duration<=60:
-                raise HTTPException(422,'Choose a soundtrack between 12 and 60 seconds.')
+            actual_duration = metadata(request.source_id)[0]
+            independent=request.mode=='independent_candidate'
+            if actual_duration>380:
+                raise HTTPException(422,'Choose a soundtrack of 380 seconds or less.')
+            if not independent and not 6<=actual_duration<=380:
+                raise HTTPException(422,'A source upload to Stable Audio must last between 6 and 380 seconds.')
+            duration=max(1,round(actual_duration,3))
             prompt = ('Add ' + ', '.join(names) + ' to this soundtrack. Follow its timing, key and arrangement. '
                       'Keep the existing instruments and leave room for the new contribution.')
+            if independent:
+                prompt = 'Isolated dry accompaniment featuring only ' + ', '.join(names) + '. No backing track, other instruments or vocals. Leave space for a separate recording.'
             if role:
                 prompt += ' Musical direction: '+role
+            tuning = dict(steps=8,cfg_scale=1) if independent else dict(strength=.35)
             job = dict(id=str(request.id), source_id=request.source_id, source_title=item['title'],
                        instruments=names, role=role,
-                       source_sha256=digest(source), created_at=now(), kind='transformed_mix',
+                       source_sha256=digest(source), created_at=now(), kind=request.mode, voice_source=(item.get('lineage') or {}).get('operation')=='recording',
                        status='queued', target_duration=duration, layer_eligible=False, max_credits=8,
                        settings=dict(model='stable-audio-3', output_format='wav', prompt=prompt,
-                                     duration=duration, strength=.35))
-            if source.stat().st_size > 90_000_000:
+                                     duration=duration, **tuning))
+            if not independent and source.stat().st_size > 90_000_000:
                 raise HTTPException(422,'The selected soundtrack is too large to upload.')
             folder.mkdir(parents=True)
             path = folder/'job.json'
@@ -133,6 +164,9 @@ def router(row, public, register, metadata):
                     with wave.open(str(folder/'preview.wav'),'rb') as audio:
                         if audio.getsampwidth() != 2 or not audio.getnframes():
                             raise ValueError('The preview uses an unsupported WAV encoding.')
+                    if independent:
+                        measurement=measure(dict(source=str(source),candidate=str(folder/'preview.wav'),siblings={},independent=True))
+                        result['candidate_check']=measurement
                     job.update(status='ready',**result)
                 except Exception:
                     report_path = folder/'provider.json'
@@ -184,6 +218,8 @@ def router(row, public, register, metadata):
             folder, job = load(id)
             if job['status'] not in ('ready','saved'):
                 raise HTTPException(409,'A validated preview is required.')
+            if job['kind']!='transformed_mix':
+                raise HTTPException(409,'Use the instrument-layer review for this candidate.')
             source = row(job['source_id'])
             if digest(ROOT/source['path']) != job['source_sha256']:
                 raise HTTPException(409,'The source changed after generation.')
@@ -203,5 +239,48 @@ def router(row, public, register, metadata):
             job['status']='saved'
             write_json(folder/'job.json',job)
             return public(item)
+
+    @api.post('/{id}/accept')
+    def accept(id: uuid.UUID, request: Acceptance):
+        if not request.confirmed:
+            raise HTTPException(422,'Listen to both tracks and confirm the candidate is usable.')
+        with LOCK:
+            folder,job=load(id)
+            if job['kind']!='independent_candidate' or job['status']!='ready':
+                raise HTTPException(409,'A ready independent candidate is required.')
+            if (job.get('candidate_check') or {}).get('block'):
+                raise HTTPException(409,job['candidate_check']['block'])
+            sound_id=job['source_id']
+            source=service.source(sound_id)
+            candidate=folder/'preview.wav'
+            if digest(source)!=job['source_sha256'] or not candidate.is_file() or digest(candidate)!=job['audio_sha256']:
+                raise HTTPException(409,'The source or candidate audio changed. Reopen the preview.')
+            name=', '.join(job['instruments']).capitalize()
+            review_id='instrument_'+id.hex
+            output=layer_storage.STORE/sound_id/('.'+review_id)
+            with MODEL_LOCK:
+                state=service.state(sound_id)
+                if state and review_id in state.get('reviews',{}):
+                    job['status']='saved'
+                    write_json(folder/'job.json',job)
+                    return service.catalog(sound_id)
+                output.parent.mkdir(parents=True,exist_ok=True)
+                refs=(state or {}).get('composition',[])
+                report=measure(dict(source=str(source),candidate=str(candidate),independent=True,offset=request.offset,
+                                    output=str(output),name=name,
+                                    siblings={ref['run']+'_'+ref['file']:str(asset(sound_id,ref))
+                                              for ref in refs if asset(sound_id,ref).is_file()}))
+                if report.get('block'):
+                    raise HTTPException(409,report['block'])
+                if not state:
+                    duration,peaks=metadata(sound_id)
+                    state=base_layer(service,sound_id,source,duration,peaks,'Original soundtrack')
+                result=publish(service,sound_id,state,review_id,name,None,report,None,
+                               dict(kind='Experimental accompaniment',provider_request=job['id'],source_sha256=job['source_sha256'],
+                                    candidate_sha256=job['audio_sha256'],offset=request.offset,settings=job['settings'],
+                                    siblings_checked=report['other_correlations']))
+                job['status']='saved'
+                write_json(folder/'job.json',job)
+                return result
 
     return api

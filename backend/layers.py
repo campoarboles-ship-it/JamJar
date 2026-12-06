@@ -103,12 +103,16 @@ class LayerService:
             if ref.get('name'): item['name'] = ref['name']
             item['automatic'] = bool(ref.get('automatic'))
             item['audition'] = bool(ref.get('audition', layer.get('custom', False) and not ref.get('automatic')))
-            rejected = bool(ref.get('rejected') or (
+            review = ref.get('manual_review')
+            rejected = not review and bool(ref.get('rejected') or (
                 layer['id'] == 'target' and data.get('quality', {}).get('accepted') is False))
-            item['status'] = ('rejected' if rejected else 'silent' if item.get('silent') else
+            item['status'] = ('experimental' if review else 'rejected' if rejected else 'silent' if item.get('silent') else
                               'residual' if item.get('residual') else 'extracted' if item.get('custom') else
                               'aligned' if data.get('operation') == 'aligned ingredients' else 'estimated')
             item['quality'] = data.get('quality')
+            if review:
+                item['review_id'] = ref['run']
+                item['manual_review'] = review
             item['visible'] = not (rejected or item.get('silent'))
             item['usable'] = item['visible'] and not item['audition']
             if show_all or item['visible']:
@@ -446,4 +450,6 @@ def router(source, metadata=lambda _: {}, service=None):
         if not manifest or not any(x['file']==filename for x in manifest['layers']):
             raise HTTPException(404, 'Unknown layer')
         return FileResponse(STORE/sound_id/run/filename, media_type='audio/wav')
+    from backend.layer_review import attach
+    attach(api,service)
     return api

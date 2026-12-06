@@ -3,7 +3,7 @@ import {preparationLabel,requestPreparation,type Preparation} from './preparatio
 import {useIngredientAudition} from './IngredientAudition';
 import {AppliedRecipe,excerptLabel} from './AppliedRecipe';
 type Reference={id:string;title:string;audio_url:string;origin?:string;target_duration_seconds?:number};
-type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;quality?:{accepted:boolean}};
+type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;manual_review?:{kind:string;replaced_layer_id?:string};quality?:{accepted:boolean}};
 function readDraft(key:string){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}}
 const DEFAULT_SETTINGS={timing_anchor:null,harmonic_anchor:null,bpm:{},time_factors:{},offsets:{},region_start:0,region_seconds:null};
 export function Combine({sources,annotations,onSave,projectDuration}:{sources:Reference[];annotations:Record<string,string>;onSave:(sound:any)=>void;projectDuration:number}){
@@ -23,12 +23,14 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  const audition=useIngredientAudition(Object.entries(layers).flatMap(([source,items])=>items
   .filter(l=>l.audio_url&&l.status!=='rejected'&&l.status!=='silent')
   .map(l=>({id:layerKey(source,l.id),audio_url:l.audio_url}))),delays);
- const {layer_delays: _draftDelays,...renderSettings}=settings;
- const recipe={components:Object.entries(selected).filter(([id])=>sources.some(s=>s.id===id)).flatMap(([sound_id,ls])=>ls.map(layer_id=>({sound_id,layer_id,delay_seconds:delays[layerKey(sound_id,layer_id)]||0,desync:Object.hasOwn(delays,layerKey(sound_id,layer_id))}))),mode,annotations,project_duration_seconds:projectDuration,...renderSettings};
  const contributors=sources.filter(s=>selected[s.id]?.length);
  const inheritedTarget=[...contributors].sort((a,b)=>a.id===settings.timing_anchor?-1:b.id===settings.timing_anchor?1:a.id.localeCompare(b.id))
-  .find(s=>s.origin==='mixed'&&s.target_duration_seconds)?.target_duration_seconds;
+  .find(s=>s.target_duration_seconds!=null)?.target_duration_seconds;
  const target=settings.target_duration_seconds??inheritedTarget??projectDuration;
+ const {layer_delays: _draftDelays,...renderSettings}=settings;
+ const repeatByDefault=settings.extend_loop==null&&(settings.target_duration_seconds!=null||inheritedTarget!=null&&!draft.builtRecipe);
+ const repeat=!!settings.extend_loop||repeatByDefault;
+ const recipe={components:Object.entries(selected).filter(([id])=>sources.some(s=>s.id===id)).flatMap(([sound_id,ls])=>ls.map(layer_id=>({sound_id,layer_id,delay_seconds:delays[layerKey(sound_id,layer_id)]||0,desync:Object.hasOwn(delays,layerKey(sound_id,layer_id))}))),mode,annotations,project_duration_seconds:projectDuration,...renderSettings,...(repeatByDefault?{extend_loop:true}:{})};
  const adaptationLabels:Record<string,string>={close:'Keep close',balanced:'Balanced',creative:'Creative'};
  const setDelay=(id:string,delay?:number)=>setSettings((old:any)=>{
   const next={...old.layer_delays};if(delay===undefined)delete next[id];else next[id]=delay;
@@ -52,7 +54,17 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
     setLayers(old=>({...old,[s.id]:data.layers}));setDiagnostics(old=>({...old,[s.id]:data.diagnostics||[]}));
     if(data.estimates)setEstimates(old=>({...old,[s.id]:data.estimates}));
     if(next.status==='completed'||data.layers.some((l:Layer)=>l.usable)){
-     setSelected(old=>touched.current.has(s.id)?old:({...old,[s.id]:data.layers.filter((l:Layer)=>l.suggested).map((l:Layer)=>l.id)}));
+     setSelected(old=>{
+      if(!touched.current.has(s.id))return {...old,[s.id]:data.layers.filter((l:Layer)=>l.suggested).map((l:Layer)=>l.id)};
+      if(next.status!=='completed')return old;
+      const available=data.layers.filter((layer:Layer)=>layer.usable);
+      const retained=(old[s.id]||[]).flatMap(id=>{
+       if(available.some((layer:Layer)=>layer.id===id))return [id];
+       const replacement=available.find((layer:Layer)=>layer.id.endsWith('_residual')&&layer.manual_review?.replaced_layer_id===id);
+       return replacement?[replacement.id]:[];
+      });
+      return {...old,[s.id]:[...new Set(retained)]};
+     });
     }
     if(next.status==='failed'||inspected||!data.preparation)return;
     if(next.status!=='completed')await new Promise(resolve=>setTimeout(resolve,1000));
@@ -74,7 +86,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  {sources.length<2?<p>Select at least two saved Moodboard references to begin.</p>:<>
  <section className="current-recipe" aria-label="Current recipe">
   <strong>Current recipe</strong>
-  <p>{recipe.components.length} layers from {contributors.length} references · {adaptationLabels[mode]} · {target} s target · {settings.extend_loop?'Repeat selected region':'Play one pass'}{recipe.components.some((p:any)=>p.desync)?' · Desync enabled':''}</p>
+  <p>{recipe.components.length} layers from {contributors.length} references · {adaptationLabels[mode]} · {target} s target · {repeat?'Repeat selected region':'Play one pass'}{recipe.components.some((p:any)=>p.desync)?' · Desync enabled':''}</p>
  </section>
  <label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Show all layers</label>
  <p>Play starts a fresh audition. Unmask adds a layer at the current position. Compare each estimated stem with the original before mixing.</p>
@@ -109,7 +121,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  })}</div>
  <details><summary>Correct timing for this reference</summary><label>BPM override <input aria-label={`BPM ${s.id}`} type="number" min="40" max="240" value={settings.bpm[s.id]??''} placeholder="Use estimate" onChange={e=>{if(e.target.value)update('bpm',s.id,+e.target.value);else setSettings((o:any)=>({...o,bpm:Object.fromEntries(Object.entries(o.bpm).filter(([id])=>id!==s.id))}))}}/></label><label>Tempo interpretation <select value={settings.time_factors[s.id]||1} onChange={e=>update('time_factors',s.id,+e.target.value)}><option value="0.5">Half time</option><option value="1">As estimated</option><option value="2">Double time</option></select></label><label>Start offset (seconds; positive skips ahead) <input aria-label={`Offset ${s.id}`} type="number" min="-2" max="2" step=".05" value={settings.offsets[s.id]||0} onChange={e=>update('offsets',s.id,+e.target.value)}/></label></details>
  </article>)}</div>
- <details><summary>Advanced alignment: leaders and preview region</summary><p>The timing leader sets the beat speed. The harmony leader sets a tentative pitch reference. Region start is measured after alignment; offsets move every stem from a reference together.</p><div className="recipe-controls">{[['timing_anchor','Timing leader'],['harmonic_anchor','Harmony leader']].map(([key,label])=><label key={key}>{label}<select aria-label={label} value={settings[key]||''} onChange={e=>setSettings((o:any)=>({...o,[key]:e.target.value||null}))}><option value="">Automatic</option>{sources.filter(s=>selected[s.id]?.length).map(s=><option key={s.id} value={s.id}>{s.title} · {s.id.slice(-6)}</option>)}</select></label>)}<label>Region start (seconds)<input aria-label="Region start" type="number" min="0" max="10" step=".25" value={settings.region_start} onChange={e=>setSettings((o:any)=>({...o,region_start:+e.target.value}))}/></label><label>Region length (seconds)<input aria-label="Region length" type="number" min="3" max={target} step=".05" value={settings.region_seconds??""} placeholder={String(target)} onChange={e=>setSettings((o:any)=>({...o,region_seconds:e.target.value?+e.target.value:null}))}/></label> </div><label><input type="checkbox" checked={!!settings.extend_loop} onChange={e=>setSettings((o:any)=>({...o,extend_loop:e.target.checked}))}/> Repeat this region to reach {target} seconds</label><small>Choose a region with a natural musical join and audition it. Choose a boundary away from strong drum hits. Repeats use a 25 ms crossfade.</small></details>
+ <details><summary>Advanced alignment: leaders and preview region</summary><p>The timing leader sets the beat speed. The harmony leader sets a tentative pitch reference. Region start is measured after alignment; offsets move every stem from a reference together.</p><div className="recipe-controls">{[['timing_anchor','Timing leader'],['harmonic_anchor','Harmony leader']].map(([key,label])=><label key={key}>{label}<select aria-label={label} value={settings[key]||''} onChange={e=>setSettings((o:any)=>({...o,[key]:e.target.value||null}))}><option value="">Automatic</option>{sources.filter(s=>selected[s.id]?.length).map(s=><option key={s.id} value={s.id}>{s.title} · {s.id.slice(-6)}</option>)}</select></label>)}<label>Region start (seconds)<input aria-label="Region start" type="number" min="0" max="10" step=".25" value={settings.region_start} onChange={e=>setSettings((o:any)=>({...o,region_start:+e.target.value}))}/></label><label>Output duration (seconds)<input aria-label="Output duration" type="number" min="1" max="380" step=".001" value={settings.target_duration_seconds??""} placeholder={String(target)} onChange={e=>{const number=Number(e.target.value);if(!e.target.value||number>=1&&number<=380)setSettings((o:any)=>({...o,target_duration_seconds:e.target.value?number:null}))}}/></label><label>Region length (seconds)<input aria-label="Region length" type="number" min="1" max={target} step=".001" value={settings.region_seconds??""} placeholder={String(target)} onChange={e=>setSettings((o:any)=>({...o,region_seconds:e.target.value?+e.target.value:null}))}/></label> </div><label><input type="checkbox" checked={repeat} onChange={e=>setSettings((o:any)=>({...o,extend_loop:e.target.checked}))}/> Repeat this region to reach {target} seconds</label><small>Choose a region with a natural musical join and audition it. Choose a boundary away from strong drum hits. Repeats use a 25 ms crossfade.</small></details>
  <fieldset className="adaptation"><legend>How freely should the parts adapt?</legend>{[['close','Keep close','Preserve the original feel.'],['balanced','Balanced','Gently bring the ideas together.'],['creative','Creative','Allow more room for change.']].map(([v,label,desc])=><label key={v}><input type="radio" name="adaptation" value={v} checked={mode===v} onChange={()=>setMode(v)} disabled={!!busy}/><span>{label}<small>{desc}</small></span></label>)}</fieldset>
  <button disabled={!!busy||Object.values(selected).filter(x=>x.length).length<2} onClick={combine}>Combine selected layers</button>
  {compatibility&&checkedRecipe===fingerprint&&<section className="combination-preview"><h2>What will change?</h2><p>{compatibility.phrase_compatibility}</p>{compatibility.warnings.map((w:string)=><p key={w}>{w}</p>)}<p>{compatibility.separation_quality}</p><button disabled={!!busy} onClick={combine}>Render conservative preview</button></section>}
