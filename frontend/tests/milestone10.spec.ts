@@ -67,7 +67,7 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
  await page.goto('/');
  await page.getByRole('button',{name:/Add Instrument/}).click();
  const source=page.getByLabel('Source soundtrack or voice note');
- const generate=page.getByRole('button',{name:'Generate instrument candidate'});
+ const generate=page.getByRole('button',{name:'Generate mix with instrument'});
  const approve=page.getByLabel('I approve uploading this source audio and one audio-to-audio generation.');
  await source.selectOption('jazz');
  await expect(page.getByRole('button',{name:'Piano',exact:true})).toHaveAttribute('aria-pressed','true');

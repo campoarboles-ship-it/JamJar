@@ -173,6 +173,19 @@ class RepairTests(unittest.TestCase):
                         service.run('fixture', source, 'sam', 'saxophone')
                 run.assert_called_once()
 
+    def test_rejected_sam_quality_is_rechecked_when_signal_version_changes(self):
+        from subprocess import CompletedProcess
+        with tempfile.TemporaryDirectory() as temp, patch('backend.layers.STORE',Path(temp)):
+            folder=Path(temp)/'fixture'/'run'
+            folder.mkdir(parents=True)
+            data={'quality':{'accepted':False,'reason':'Old decision','signal_check_version':1}}
+            revised={'accepted':False,'reason':'Negligible target energy','signal_check_version':2}
+            with patch('backend.layers.subprocess.run',return_value=CompletedProcess([],0,json.dumps(revised).encode())) as check:
+                quality=LayerService(lambda _:Path(temp)/'source.wav').quality('fixture',Path(temp)/'source.wav','run',data)
+            check.assert_called_once()
+            self.assertEqual(quality,revised)
+            self.assertEqual(json.loads((folder/'manifest.json').read_text())['quality'],revised)
+
     def test_stale_input_cannot_publish_model_output(self):
         from fastapi import HTTPException
         with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as temp, patch('backend.layers.STORE',Path(temp)):

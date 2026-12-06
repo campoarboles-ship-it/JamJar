@@ -180,7 +180,7 @@ export function AddInstrument({sources,annotations,demoMode,onSave}:{sources:Sou
  }
  return <section className="combine-workspace add-instrument">
   <h1>Add Instrument</h1>
-  <p className="intro">Choose a source, then explore a separate instrument part in sync with it.</p>
+  <p className="intro">Choose a source and ask Stability to add an instrument to the original audio.</p>
   {demoMode&&<p role="status">Instrument generation is available in the live workspace.</p>}
   {!previewId&&<form className="ingredient-form" onSubmit={submit}>
    <div className="instrument-source"><label className="stacked-field">Source soundtrack or voice note<select value={source} onChange={e=>{
@@ -199,23 +199,23 @@ export function AddInstrument({sources,annotations,demoMode,onSave}:{sources:Sou
     <button type="button" className="instrument-tile" aria-pressed={other} onClick={()=>{selectionEdited.current=true;setOther(v=>!v);setConsent(false)}}><span aria-hidden="true">＋</span>Other</button></div>
     {other&&<label className="stacked-field">Other instruments, separated by commas<input value={names} maxLength={350} onChange={e=>{setNames(e.target.value);setConsent(false)}} placeholder="Muted horn, vibraphone"/></label>}
     <label className="stacked-field">Role (optional)<input value={role} maxLength={300} onChange={e=>{setRole(e.target.value);setConsent(false)}} placeholder="Soft accompaniment with space for the melody"/></label>
-    <p>JamJar sends this exact original audio file and your instrument direction to Stability AI. The result may be a transformed full mix; only an extracted, reviewed instrument can be added. Up to 8 credits ($0.08).</p>
+    <p>JamJar sends this exact original audio file and asks Stability AI for a complete mix with your new instrument clearly audible. Listen before saving: generation may still miss the instrument. A separate layer is available only if extraction succeeds. Up to 8 credits ($0.08).</p>
     <label className="upload-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I approve uploading this source audio and one audio-to-audio generation.</label>
    </fieldset>
-   <button disabled={!savedSource||!requested.length||requested.length>8||!consent||!!requestId||demoMode||active}>Generate instrument candidate</button>
+   <button disabled={!savedSource||!requested.length||requested.length>8||!consent||!!requestId||demoMode||active}>Generate mix with instrument</button>
   </form>}
   {(checking||pending(job))&&<p className="status-panel" role="status">{checking?'Checking your saved request…':job?.status==='queued'?'Generation queued…':'Generating an instrument candidate…'}</p>}
   {error&&<p className="status-panel" role="alert">{error}</p>}
   {(job?.detail||notice)&&<p className="status-panel" role="status">{job?.detail||notice}</p>}
   {requestId&&!checking&&!active&&<button type="button" className="secondary" onClick={clear}>Start another request</button>}
   {job&&supported(job)&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
-   <div className="candidate-header"><h2>{independent(job)?'Experimental instrument candidate':'Transformed full mix · comparison only'}</h2><span>{job.status==='saved'?(independent(job)?'Saved to Music Layers':'Saved soundtrack'):partial?'Partial accompaniment':independent(job)?'Ready to audition':'Not an isolated instrument'}</span></div>
-   <p>{independent(job)?'Audition each part, then both together. Check the requested instrument, source bleed, phrase changes and the ending.':'Switch between the source and provider result to compare. Save this full mix as a soundtrack, then open Music Layers to extract its instruments.'}</p>
+   <div className="candidate-header"><h2>{independent(job)?'Experimental instrument candidate':'Generated full mix'}</h2><span>{job.status==='saved'?(independent(job)?'Saved to Music Layers':'Saved soundtrack'):partial?'Partial accompaniment':independent(job)?'Ready to audition':'Check for the new instrument'}</span></div>
+   <p>{independent(job)?'Audition each part, then both together. Check the requested instrument, source bleed, phrase changes and the ending.':'Compare the source and generated mix. Save only if you can hear the requested new instrument; a separate layer may still require extraction in Music Layers.'}</p>
    {job.candidate_check?.block&&<p role="status">{job.candidate_check.block}</p>}
    <p className="audition-source-name">{job.source_title} · {(job.instruments||[]).join(', ')}</p>
    <SharedAudition key={job.id} mixable={canMix} offset={offset} onOffset={updateOffset} render={renderAudition} tracks={[
     {id:'source',label:job.voice_source?'Source voice note':'Source soundtrack',audio_url:job.source_url,duration:alignment?.source.duration},
-    {id:'candidate',label:independent(job)?'Instrument candidate':'Transformed full mix',audio_url:job.audio_url,duration:alignment?.candidate.duration||job.duration},
+    {id:'candidate',label:independent(job)?'Instrument candidate':'Generated full mix',audio_url:job.audio_url,duration:alignment?.candidate.duration||job.duration},
     ...(!independent(job)&&job.candidate_url?[{id:'rejected',label:'Rejected extraction · comparison only',audio_url:job.candidate_url}]:[]),
    ]}/>
    {alignment&&<div className="audition-timing-note">

@@ -23,7 +23,7 @@ test('normal button sends selected original voice and soundtrack through backend
   await page.getByLabel('Role (optional)').fill('soft replies');
   await page.getByLabel('I approve uploading this source audio and one audio-to-audio generation.').check();
   const response=page.waitForResponse(r=>r.url().endsWith('/api/add-instrument')&&r.request().method()==='POST');
-  await page.getByRole('button',{name:'Generate instrument candidate'}).click();
+  await page.getByRole('button',{name:'Generate mix with instrument'}).click();
   const job=await (await response).json();
   expect(job.kind).toBe('source_conditioned');
   await expect(page.getByRole('heading',{name:'Experimental instrument candidate'})).toBeVisible();
@@ -67,7 +67,7 @@ test('a transformed full mix stays comparison-only and cannot be overlaid or acc
  await page.route('**/api/add-instrument',r=>r.fulfill({json:[job]}));
  await page.goto('/');
  await page.locator('nav').getByRole('button',{name:'Add Instrument'}).click();
- await expect(page.getByRole('heading',{name:'Transformed full mix · comparison only'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Generated full mix'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Accept as experimental instrument layer'})).toBeDisabled();
  await expect(page.getByRole('button',{name:/^Unmask/})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Render current audition'})).toHaveCount(0);

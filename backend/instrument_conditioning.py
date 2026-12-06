@@ -19,8 +19,8 @@ def source_guidance(source, voice):
 
 
 def instructions(guidance, voice):
-    text = ['Follow the uploaded audio timing and musical phrases; create only the requested new instrumental part.',
-            'Do not reproduce the source voice, backing track or existing instruments.']
+    text = ['Follow the uploaded audio timing and musical phrases while retaining its existing sound.',
+            'Add the requested instrument as an audible part of the returned full mix; do not replace the source.']
     if guidance.get('onset_seconds') is not None:
         text.append(f"First sustained source attack at {guidance['onset_seconds']:.2f}s; follow its lead-in.")
     if guidance.get('last_activity_seconds') is not None:
@@ -29,7 +29,7 @@ def instructions(guidance, voice):
         spans=', '.join(f'{start:.2f}–{end:.2f}s' for start,end in guidance['phrases'][:16])
         text.append('Approximate audible phrases: '+spans+'. Respect the pauses between them.')
     if voice:
-        text.append('Follow the voice melody and flexible phrase shape; no assumed metronomic tempo or key. No vocals in the output.')
+        text.append('Keep the uploaded voice and follow its flexible phrase shape; add no new vocals.')
         if guidance.get('melody'):
             text.append('Measured tentative contour: '+', '.join(f"{p['start']:.2f}–{p['end']:.2f}s {p['contour']}" for p in guidance['melody'])+'.')
     else:

@@ -172,11 +172,14 @@ def router(row, public, register, metadata, service):
             if source.stat().st_size > 99_000_000:
                 raise HTTPException(422,'The original audio exceeds the provider upload limit.')
             duration=round(actual_duration,3)
-            prompt = ('Record only ' + ', '.join(names) + ' as a dry accompaniment take. '
-                      'No backing track, other instruments, vocals, count-in or effects. '
-                      'Keep the part sparse and use short phrases with gaps for the lead.')
+            prompt = ('Use the uploaded audio as the base of the finished track. Preserve its existing voice, '
+                      'instruments, rhythm, melody and recognizable phrases. Add a clearly audible new '
+                      + ', '.join(names) + ' part to that original audio. Return a complete mix containing '
+                      'both the original audio and the new instrument, with the new part present from near '
+                      'the beginning through most of the track. Do not simply copy, remaster, or restyle '
+                      'the original without adding the requested instrument.')
             if (item.get('lineage') or {}).get('operation')=='recording':
-                prompt += ' Accompany a separate voice recording with soft attacks, flexible timing and space between phrases.'
+                prompt += ' Keep the original voice audible and add the instrument around its timing and melody.'
             if role:
                 prompt += ' Musical direction: '+role
             job = dict(id=str(request.id), source_id=request.source_id, source_title=item['title'],
@@ -187,7 +190,7 @@ def router(row, public, register, metadata, service):
                        status='queued', target_duration=duration, layer_eligible=False, max_credits=8,
                        provider_mode='audio-to-audio',source_audio_uploaded=False,output_kind='transformed_mix',
                        settings=dict(model='stable-audio-3', output_format='wav', prompt=prompt,
-                                     duration=math.ceil(duration), strength=.35))
+                                     duration=math.ceil(duration), strength=.6))
             folder.mkdir(parents=True)
             path = folder/'job.json'
             write_json(path,job)
