@@ -38,6 +38,45 @@ def layer(path, signal, name, *, residual=False):
                 peaks=[float(np.max(np.abs(chunk))) for chunk in np.array_split(signal,80)],
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
+def clip_info(path):
+    info=sf.info(path)
+    signal=read(path)
+    if info.frames<=0 or rms(signal)<.0003:
+        raise ValueError('Empty or effectively silent audio')
+    return dict(duration=info.duration,sample_rate=info.samplerate,channels=info.channels,
+                peaks=[float(np.max(np.abs(chunk),initial=0)) for chunk in np.array_split(signal,80)])
+
+
+def activity(signal):
+    hop = round(.02 * RATE)
+    frames = signal[:len(signal) // hop * hop].reshape(-1, hop, 2)
+    levels = np.sqrt(np.mean(frames ** 2, axis=(1, 2)))
+    audible = levels >= max(.001, .08 * levels.max(initial=0))
+    sustained = np.flatnonzero(audible[:-1] & audible[1:])
+    return dict(duration=len(signal) / RATE,
+                onset_seconds=round(float(sustained[0]) * .02, 3) if sustained.size else None,
+                last_activity_seconds=round(float(sustained[-1] + 2) * .02, 3) if sustained.size else None)
+
+
+def fit_candidate(candidate, frames, offset):
+    shift = round(offset * RATE)
+    shifted = np.pad(candidate, ((shift, 0), (0, 0))) if shift > 0 else candidate[-shift:]
+    return np.pad(shifted[:frames], ((0, max(0, frames - len(shifted))), (0, 0)))
+
+
+def audition(request):
+    source, candidate = read(request['source']), read(request['candidate'])
+    if 'render' in request:
+        fitted = fit_candidate(candidate, len(source), request['offset'])
+        mix = source * request['source_level'] + fitted * request['candidate_level']
+        sf.write(request['render'], mix, RATE, subtype='FLOAT')
+        return dict(duration=len(source) / RATE, peak=float(np.max(np.abs(mix))))
+    timing = dict(source=activity(source), candidate=activity(candidate), suggested_offset=None)
+    a, b = (timing[track]['onset_seconds'] for track in ('source', 'candidate'))
+    if a is not None and b is not None and .03 <= abs(a - b) <= .75:
+        timing['suggested_offset'] = round(a - b, 3)
+    return timing
+
 
 def review(request):
     candidate=read(request['candidate'])
@@ -55,10 +94,7 @@ def review(request):
             return dict(report,block='The candidate shares too much of the original waveform to add on top.')
         if not request.get('output'):
             return report
-        frames=len(source)
-        offset=round(request.get('offset',0)*RATE)
-        candidate=(np.pad(candidate,((offset,0),(0,0))) if offset>0 else candidate[-offset:])
-        candidate=np.pad(candidate[:frames],((0,max(0,frames-len(candidate))),(0,0)))
+        candidate=fit_candidate(candidate,len(source),request.get('offset',0))
         if rms(candidate)<.001:
             return dict(report,block='The offset moved the audible candidate outside the soundtrack.')
     else:
@@ -86,4 +122,11 @@ def review(request):
 
 
 if __name__=='__main__':
-    print(json.dumps(review(json.load(sys.stdin))))
+    request=json.load(sys.stdin)
+    if 'clip' in request:
+        result=clip_info(request['clip'])
+    elif request.get('audition'):
+        result=audition(request)
+    else:
+        result=review(request)
+    print(json.dumps(result))

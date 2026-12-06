@@ -6,11 +6,13 @@ export class LayerPlayer {
   nodes: AudioBufferSourceNode[] = [];
   private scheduled = new Map<string,AudioBufferSourceNode>();
   private delays = new Map<string,number>();
+  constructor(private readonly referenceTrack?:string){}
   offset=0; started=0; playing=false; duration=0;
   position(){return Math.min(this.duration,this.offset+(this.playing?Math.max(0,this.context.currentTime-this.started):0))}
   pause(){this.offset=this.position();this.nodes.forEach(n=>n.stop());this.nodes=[];this.scheduled.clear();this.playing=false}
   private refreshDuration(){
-    this.duration=Math.max(0,...[...this.buffers].map(([id,b])=>b.duration+(this.delays.get(id)||0)));
+    const reference=this.referenceTrack?this.buffers.get(this.referenceTrack):undefined;
+    this.duration=reference?.duration??Math.max(0,...[...this.buffers].map(([id,b])=>b.duration+(this.delays.get(id)||0)));
   }
   async load(layers:{id:string;audio_url:string}[]){
     const active=new Set(layers.map(l=>l.id));
@@ -25,13 +27,16 @@ export class LayerPlayer {
     const buffer=this.buffers.get(id);
     if(!buffer)return;
     const localPosition=position-(this.delays.get(id)||0);
-    if(localPosition>=buffer.duration)return;
+    const tail=this.duration-position-Math.max(0,-localPosition);
+    if(localPosition>=buffer.duration||tail<=0)return;
     const source=this.context.createBufferSource();
     const gain=this.context.createGain();
     source.buffer=buffer;source.connect(gain);gain.connect(this.context.destination);gain.gain.value=0;
     this.gains.get(id)?.disconnect();this.gains.set(id,gain);
     this.nodes.push(source);this.scheduled.set(id,source);
-    source.start(when+Math.max(0,-localPosition),Math.max(0,localPosition));
+    const start=when+Math.max(0,-localPosition), offset=Math.max(0,localPosition);
+    if(this.referenceTrack)source.start(start,offset,Math.min(tail,buffer.duration-offset));
+    else source.start(start,offset);
   }
   setDelay(id:string,delay:number,controls:Record<string,Controls>){
     if((this.delays.get(id)||0)===delay)return;

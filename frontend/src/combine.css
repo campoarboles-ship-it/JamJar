@@ -28,3 +28,13 @@
 .add-instrument details li button{text-align:left;overflow-wrap:anywhere}
 .ingredient-form,.ingredient-form fieldset{grid-template-columns:minmax(0,1fr)}
 .stacked-field,.stacked-field>select,.stacked-field>input,.instrument-grid,.shared-audition strong{min-width:0;max-width:100%;overflow-wrap:anywhere}
+
+.shared-transport>input{flex:1 1 120px;max-width:none}
+.audition-track{border:1px solid var(--jj-border);border-radius:12px;padding:12px;margin-bottom:10px;min-width:0}
+.audition-track header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0;border:0}
+.audition-track header span{font-size:12px;color:var(--jj-muted)}
+.track-lane{position:relative;height:25px;border-radius:5px;background:var(--jj-surface);border:1px solid var(--jj-border);overflow:hidden;margin:8px 0}
+.track-clip{position:absolute;height:100%;background:var(--jj-surface-tint);border-inline-start:2px solid var(--jj-plum)}
+.track-playhead{position:absolute;height:100%;border-inline-start:2px solid var(--jj-terracotta);transform:translateX(-1px)}
+.candidate-timing{display:flex;align-items:center;gap:6px}
+.candidate-timing input[type=number]{width:76px}

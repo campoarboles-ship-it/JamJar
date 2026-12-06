@@ -38,6 +38,10 @@ test('select ingredients, preview, save, reload and open reusable layers',async(
  await expect(page.getByRole('button',{name:'Save to Moodboard',exact:true})).toBeDisabled();
  await page.getByRole('radio',{name:/Balanced/}).check();
  await expect(page.getByRole('button',{name:'Save to Moodboard',exact:true})).toBeEnabled();
+ const download=page.getByRole('link',{name:'Download mix and aligned WAVs'});
+ const asset=await page.request.get((await download.getAttribute('href'))!);
+ expect(asset.headers()['content-type']).toBe('application/zip');
+ expect((await asset.body()).subarray(0,2).toString()).toBe('PK');
  await preview.evaluate((a:HTMLAudioElement)=>a.play());
  await expect.poll(()=>preview.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(.1);
  const ingredient=page.getByRole('button',{name:'Play guitar 18ef63',exact:true});
@@ -62,6 +66,7 @@ test('select ingredients, preview, save, reload and open reusable layers',async(
  await page.reload();await page.locator('nav').getByRole('button',{name:/Moodboard/}).click();
  const card=page.locator('article').filter({has:page.getByRole('heading',{name:'New combination',exact:true})});
  await expect(card.getByText('WAV · Mixed locally',{exact:true})).toBeVisible();
+ await expect(card.getByRole('link',{name:'Download mix and aligned WAVs'})).toBeVisible();
  await expect(card.getByText('WAV · Stable Audio',{exact:true})).toHaveCount(0);
  await card.getByRole('button',{name:'Open Music Layers',exact:true}).click();
  await expect(page.getByRole('button',{name:'Play layers',exact:true})).toBeVisible();

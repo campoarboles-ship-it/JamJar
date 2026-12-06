@@ -13,7 +13,7 @@ test('transparent supplied logo renders at desktop and narrow widths', async ({p
   observe.observe(document,{childList:true,subtree:true});
  });
  await page.goto('/?demo=1');
- await expect(page.getByText(/Milestone 10/)).toBeVisible();
+ await expect(page.getByRole('heading',{name:"What's your sound?"})).toBeVisible();
  const input=page.getByLabel('Your creative brief');
  await input.focus();
  const paints=await page.evaluate(()=>(window as any).briefPaints as string[][]);

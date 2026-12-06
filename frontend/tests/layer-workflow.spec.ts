@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {test,expect} from '@playwright/test';
 
 test.use({launchOptions:{executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -5,41 +6,91 @@ test.use({launchOptions:{executablePath:'/Applications/Google Chrome.app/Content
 
 const reviewCases=['generated_1fc44ac2bf82','generated_3c72db6a5e55'];
 for(const id of reviewCases){
- test('review, publish and undo archived SAM candidate '+id,async({page})=>{
+ test('add each exact cached SAM file and use it in Combine '+id,async({page})=>{
   test.skip(!process.env.JAMJAR_REVIEW_FIXTURES,'Requires cached reconstructed-jazz audio in the isolated catalog.');
-  await page.addInitScript(id=>localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({
-   savedIds:[id,'controlled_cc0'],selectedIds:[id,'controlled_cc0'],annotations:{[id]:'Keep saxophone',controlled_cc0:'Keep saxophone'},count:2
-  })),id);
+  test.setTimeout(25_000);
+  await page.addInitScript(id=>{
+   if(sessionStorage.getItem('search-test-seeded'))return;
+   sessionStorage.setItem('search-test-seeded','1');
+   localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({
+    savedIds:[id,'controlled_cc0'],selectedIds:[id,'controlled_cc0'],annotations:{[id]:'Keep saxophone',controlled_cc0:'Keep saxophone'},count:2
+   }));
+  },id);
   await page.goto('/');
   const nav=(name:string)=>page.locator('nav').getByRole('button',{name}).click();
-  await nav('Moodboard');
-  await page.locator('article').filter({has:page.getByRole('heading',{name:/Sound Idea/})}).getByRole('button',{name:'Open Music Layers'}).click();
-  await page.getByText('Search details and audio',{exact:true}).click();
-  const attempt=page.locator('.attempt-review').filter({has:page.getByText('saxophone · Background / Other',{exact:true})});
-  await attempt.getByRole('button',{name:'Review as layer',exact:true}).click();
-  const review=page.getByRole('region',{name:'Synchronized audition'});
-  await review.getByRole('button',{name:'Play Estimated target',exact:true}).click();
-  await expect(review.getByRole('button',{name:'Switch to Original soundtrack',exact:true})).toBeEnabled();
-  await review.getByRole('button',{name:'Switch to Original soundtrack',exact:true}).click();
-  await expect(page.getByText(/Original signal check.*poorly reconstruct/)).toBeVisible();
-  await page.getByLabel('Layer name').fill('Reviewed saxophone candidate');
-  await page.getByRole('checkbox',{name:/listened and confirmed/}).check();
-  await page.getByRole('button',{name:'Accept experimental layer',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Solo Reviewed saxophone candidate',exact:true})).toBeVisible();
-  const layers=await page.request.get('/api/references/'+id+'/layers').then(r=>r.json());
-  const candidate=layers.layers.find((layer:any)=>layer.name==='Reviewed saxophone candidate');
-  expect(candidate).toMatchObject({status:'experimental',usable:true,quality:{accepted:false}});
-  expect(layers.layers.filter((layer:any)=>layer.residual)).toHaveLength(1);
+  const catalog=()=>page.request.get('/api/references/'+id+'/layers?show_all=true').then(r=>r.json());
+  async function openLayers(){
+   await nav('Moodboard');
+   await page.locator('article').filter({has:page.getByRole('heading',{name:/Sound Idea/})}).getByRole('button',{name:'Open Music Layers'}).click();
+   await page.getByText('Search details and audio',{exact:true}).click();
+  }
+  await openLayers();
+  const before=await catalog();
+  const attempt=page.locator('.attempt-review').filter({has:page.getByText('saxophone · Background / Other',{exact:true})}).first();
+  const original=(await page.request.get('/api/sounds/'+id+'/audio').then(r=>r.body()));
+  const undo=page.getByRole('button',{name:'Restore previous arrangement',exact:true});
+  for(const label of ['Search input','Estimated target','Remaining audio']){
+   const choice=attempt.locator('.search-audio-row').filter({hasText:label});
+   const path=(await choice.locator('audio').getAttribute('src'))!;
+   const response=await page.request.get(path);
+   expect(response.ok()).toBe(true);
+   const bytes=await response.body();
+   const addedButton=choice.getByRole('button',{name:'Added to Music Layers',exact:true});
+   if(!await addedButton.count()){
+    await choice.getByRole('button',{name:'Add to Music Layers',exact:true}).click();
+   }
+   await expect(addedButton).toBeDisabled();
+   const result=await catalog();
+   const matching=result.layers.filter((l:any)=>l.usable&&l.sha256===createHash('sha256').update(bytes).digest('hex'));
+   expect(matching).toHaveLength(1);
+   const layer=matching[0];
+   expect(layer.duration).toBeGreaterThan(14);
+   const layerBytes=await page.request.get(layer.audio_url).then(r=>r.body());
+   expect(layerBytes.equals(bytes)).toBe(true);
+   const duplicate=await page.request.post(path).then(r=>r.json());
+   expect(duplicate.revision).toBe(result.revision);
+   if(layer.review_id?.startsWith('search_')){
+    for(const replaced of layer.manual_review.replaced_layer_ids){
+     expect(result.layers.some((item:any)=>item.id===replaced&&item.usable)).toBe(false);
+    }
+    if(label!=='Remaining audio'){
+     await undo.click();
+     await expect(undo).toHaveCount(0);
+    }
+   }
+  }
+  await page.reload();
+  await openLayers();
+  await expect(attempt.locator('.search-audio-row').filter({hasText:'Remaining audio'})
+   .getByRole('button',{name:'Added to Music Layers',exact:true})).toBeDisabled();
+  const added=page.locator('.layer-row').filter({has:page.getByRole('button',{name:/Mute Saxophone search.*remaining audio/i})});
+  await added.getByRole('button',{name:'Rename',exact:true}).click();
+  await added.getByLabel('Layer name').fill('Jazz residual audition');
+  await added.getByRole('button',{name:'Save name'}).click();
+  await expect(page.getByRole('button',{name:'Solo Jazz residual audition'})).toBeVisible();
+  await page.evaluate(()=>{
+   const writes: number[]=[];
+   (window as any).gainWrites=writes;
+   const target=AudioParam.prototype.setTargetAtTime;
+   AudioParam.prototype.setTargetAtTime=function(value,...args){
+    writes.push(value);return target.call(this,value,...args);
+   };
+  });
+  await page.getByRole('button',{name:'Play layers',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Pause layers',exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as any).gainWrites.filter((value:number)=>value>0).length)).toBeGreaterThanOrEqual(2);
   await nav('Combine');
-  await expect(page.getByText('♫ Reviewed saxophone candidate',{exact:false})).toBeVisible();
-  await page.getByRole('checkbox',{name:/Reviewed saxophone candidate/}).check();
-  await page.getByRole('button',{name:/Play Reviewed saxophone candidate/}).click();
+  await page.getByRole('checkbox',{name:/Jazz residual audition/}).check();
+  await page.getByRole('button',{name:/Play Saxophone/}).first().click();
+  await page.getByRole('button',{name:/Unmask Jazz residual audition/}).click();
+  await expect(page.getByRole('button',{name:/Mute Jazz residual audition/})).toBeVisible();
+  await page.getByRole('button',{name:/Play Jazz residual audition/}).click();
   await expect(page.getByRole('button',{name:'Pause audition',exact:true})).toBeEnabled();
   await nav('Music Layers');
-  await page.getByText('Search details and audio',{exact:true}).click();
-  await attempt.getByRole('button',{name:'Review as layer',exact:true}).click();
-  await page.getByRole('button',{name:'Undo reviewed layer',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Solo Reviewed saxophone candidate',exact:true})).toHaveCount(0);
+  await undo.click();
+  await expect(undo).toHaveCount(0);
+  expect((await catalog()).revision).toBe(before.revision);
+  expect((await page.request.get('/api/sounds/'+id+'/audio').then(r=>r.body())).equals(original)).toBe(true);
  });
 }
 
@@ -79,7 +130,7 @@ test('compare the approved text-only candidate on a synchronized timeline',async
  await page.locator('nav').getByRole('button',{name:'Add Instrument'}).click();
  await expect(page.getByRole('heading',{name:'Experimental instrument candidate'})).toBeVisible();
  const timeline=page.getByRole('region',{name:'Synchronized audition'});
- await timeline.getByRole('button',{name:'Play Source soundtrack',exact:true}).click();
+ await timeline.getByRole('button',{name:/^Play Source (soundtrack|voice note)$/}).click();
  await timeline.getByRole('button',{name:'Unmask Instrument candidate',exact:true}).click();
  await expect(timeline.getByRole('button',{name:'Mute Instrument candidate',exact:true})).toBeEnabled();
  await timeline.getByRole('checkbox',{name:'Desync'}).check();
@@ -87,6 +138,19 @@ test('compare the approved text-only candidate on a synchronized timeline',async
  await expect(timeline.getByRole('button',{name:'Pause audition'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Accept as experimental instrument layer'})).toBeDisabled();
  await timeline.getByRole('button',{name:'Pause audition'}).click();
+ const playhead=timeline.getByRole('slider',{name:'Review playhead'});
+ await playhead.fill('1.4');
+ await timeline.getByRole('button',{name:'Resume audition'}).click();
+ await expect.poll(async()=>+(await playhead.inputValue())).toBeGreaterThan(1.4);
+ await timeline.getByRole('button',{name:'Pause audition'}).click();
+ const rendering=page.waitForResponse(r=>r.url().endsWith('/render-audition'));
+ await timeline.getByRole('button',{name:'Render current audition'}).click();
+ expect((await rendering).ok()).toBe(true);
+ await expect.poll(()=>page.locator('audio[src^="blob:"]').evaluate((audio:HTMLAudioElement)=>audio.duration)).toBeGreaterThan(1);
+ await timeline.getByRole('checkbox',{name:'Desync'}).uncheck();
+ await timeline.getByRole('button',{name:'Play Instrument candidate',exact:true}).click();
+ await timeline.getByRole('button',{name:/^Unmask Source (soundtrack|voice note)$/}).click();
+ await expect(timeline.getByRole('button',{name:/^Mute Source (soundtrack|voice note)$/})).toBeVisible();
  await page.setViewportSize({width:390,height:900});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -118,7 +182,7 @@ test('submit an exact typed count and duration and retain batch settings on relo
  await expect(page.getByText(/12.345 s requested per soundtrack/)).toBeVisible();
 });
 
-test('offers the same synchronized review for a non-saxophone search',async({page})=>{
+test('offers the three add actions for a non-saxophone search',async({page})=>{
  test.skip(!process.env.JAMJAR_REVIEW_FIXTURES,'Requires the archived flute search.');
  await page.addInitScript(()=>localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({savedIds:['jazz'],annotations:{jazz:'Listen for flute'},count:2})));
  await page.goto('/');
@@ -126,7 +190,6 @@ test('offers the same synchronized review for a non-saxophone search',async({pag
  await page.getByRole('button',{name:'Open Music Layers'}).click();
  await page.getByText('Search details and audio',{exact:true}).click();
  const flute=page.locator('.attempt-review').filter({has:page.getByText('flute · Background / Other',{exact:true})});
- await flute.getByRole('button',{name:'Review as layer',exact:true}).click();
- await expect(flute.getByRole('region',{name:'Synchronized audition'})).toBeVisible();
- await expect(flute.getByText(/Original signal check/)).toBeVisible();
+ await expect(flute.getByRole('button',{name:'Add to Music Layers',exact:true})).toHaveCount(3);
+ await expect(flute.locator('audio')).toHaveCount(3);
 });

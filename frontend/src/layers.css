@@ -10,3 +10,10 @@
 .attempt-review{margin-top:14px;padding:12px 0;border-top:1px solid var(--jj-border)}
 .attempt-review p{color:var(--jj-muted)}
 .attempt-review label{display:block;margin-top:12px}
+
+.search-audio-row{display:flex;align-items:end;flex-wrap:wrap;gap:8px 14px;margin:14px 0}
+.search-audio-row label{flex:1 1 230px;min-width:0;font-weight:600}
+.search-audio-row audio{margin:5px 0 0}
+.search-audio-row button{white-space:normal}
+.layer-name,.layer-warning{flex-basis:100%}
+.layer-warning{font-size:13px;color:var(--jj-muted)}

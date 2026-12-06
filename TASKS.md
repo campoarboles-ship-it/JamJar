@@ -1,5 +1,17 @@
 # JamJar — proposed implementation milestones
 
+## One-click SAM layers, accompaniment audition and WAV export
+
+- [x] Add and reload all three exact SAM audio choices across two cached jazz tracks. Verify source overlap replacement, undo, rename, shared playback and Combine availability.
+- [x] Reproduce both start orders before changing transport. Preserve position on Resume, and verify the current levels and offset in a local audition render.
+- [x] Keep new Add Instrument requests text-only. Preserve archived transformations and saved instrument lineage.
+- [x] Verify common-zero, same-length WAV export and aligned re-import through the local audio checker.
+- [x] Recheck cold launch and reload colours in desktop and narrow Chrome.
+- [ ] Judge musical fit by listening to the saved voice and soundtrack examples. Validate the updated prompt with the provider only after a specific call approval.
+- [ ] Rehearse the aligned export in Ableton Live.
+
+See the [audition and export evidence](docs/evidence/jamjar-audition-export.md).
+
 ## Layer workflow milestone
 
 - [x] Review and promote cached SAM candidates across instruments, with synchronized comparison, retained signal decisions and undo.

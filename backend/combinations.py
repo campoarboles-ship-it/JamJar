@@ -1,10 +1,15 @@
 import hashlib,json,subprocess,time,uuid
 from datetime import datetime,timezone
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Literal
+from zipfile import ZipFile
 from fastapi import APIRouter,HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field
+from starlette.background import BackgroundTask
 from backend.layers import LayerService,ROOT,STORE,digest,write_json
 from backend.instruments import mentions
 from backend.compatibility import assess
@@ -127,6 +132,50 @@ def router(row,public,register,service=None):
         return folder
     @api.get('/api/combinations/{id}/audio')
     def audio(id:str): return FileResponse(folder_for(id)/'mix.wav',media_type='audio/wav')
+    @api.get('/api/combinations/{id}/export')
+    def export(id:str):
+        folder=folder_for(id)
+        result=json.loads((folder/'result.json').read_text())
+        anchor=next((item for item in result['components'] if item['sound_id']==result.get('timing_anchor')), {})
+        tempo=(result.get('recipe',{}).get('bpm') or {}).get(anchor.get('sound_id'))
+        tempo=tempo or (anchor.get('analysis') or {}).get('bpm')
+        tracks=[]
+        for index,part in enumerate(result['components']):
+            label=re.sub(r'[^a-z0-9]+','-',part['name'].lower()).strip('-')[:45] or 'layer'
+            details={key:part.get(key) for key in ('name','sound_id','layer_id','parent_title','delay_seconds',
+                     'desync','tempo_ratio','semitones','crop_seconds','loop_count','loop_period_seconds')}
+            try:
+                reference=row(part['sound_id'])
+                simulated=bool(reference.get('simulated') or (reference.get('lineage') or {}).get('simulated'))
+            except HTTPException as error:
+                if error.status_code!=404:
+                    raise
+                simulated=None
+            tracks.append(dict(**details,file=f'{index+1:02d}-{label}.wav',start_seconds=0,
+                               input_layer_sha256=part.get('sha256'),simulated=simulated))
+        files=[('mix.wav',folder/'mix.wav')]+[(track['file'],folder/f'part_{i}.wav') for i,track in enumerate(tracks)]
+        if any(not file.is_file() for _,file in files):
+            raise HTTPException(409,'Some aligned audio is unavailable for this saved combination.')
+        simulation_flags=[track['simulated'] for track in tracks]
+        contains_simulated=True in simulation_flags
+        if not contains_simulated and None in simulation_flags:
+            contains_simulated=None
+        manifest=dict(combination_id=id,mix='mix.wav',start_seconds=0,sample_rate=result['sample_rate'],
+                      duration_seconds=result['duration'],tempo_estimate_bpm=tempo,tracks=tracks,
+                      contains_simulated_audio=contains_simulated,
+                      import_note='Place every WAV at the same zero point. Disable automatic warping to keep the rendered timing.')
+        with NamedTemporaryFile(suffix='.zip',delete=False) as temporary:
+            archive=Path(temporary.name)
+        try:
+            with ZipFile(archive,'w') as zip_file:
+                for name,file in files:
+                    zip_file.write(file,name)
+                zip_file.writestr('manifest.json',json.dumps(manifest,indent=2))
+        except Exception:
+            archive.unlink(missing_ok=True)
+            raise
+        return FileResponse(archive,media_type='application/zip',filename=f'jamjar-{id}.zip',
+                            background=BackgroundTask(archive.unlink,missing_ok=True))
     @api.post('/api/combinations/{id}/save')
     def save(id:str, request:SaveRequest=SaveRequest()):
         with LOCK:

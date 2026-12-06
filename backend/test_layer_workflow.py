@@ -1,5 +1,6 @@
 """Regression coverage for typed batches, reviewed layers and immutable recordings."""
 import io
+import json
 import math
 import struct
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import unittest
 import uuid
 import wave
+from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 
@@ -60,6 +62,17 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(preview.status_code,200,preview.text)
                 mix=preview.json()
                 self.assertLessEqual(abs(mix['duration']-rendered),1/44100)
+                exported=client.get('/api/combinations/'+mix['id']+'/export')
+                self.assertEqual(exported.status_code,200,exported.text[:128] if exported.status_code!=200 else '')
+                with ZipFile(io.BytesIO(exported.content)) as archive:
+                    manifest=json.loads(archive.read('manifest.json'))
+                    self.assertEqual(manifest['start_seconds'],0)
+                    self.assertEqual(manifest['sample_rate'],44100)
+                    self.assertEqual(len(manifest['tracks']),2)
+                    for track in manifest['tracks']:
+                        self.assertEqual(track['start_seconds'],0)
+                        self.assertTrue(archive.read(track['file']).startswith(b'RIFF'))
+                    self.assertEqual(archive.read('mix.wav'),client.get('/api/combinations/'+mix['id']+'/audio').content)
                 saved=client.post('/api/combinations/'+mix['id']+'/save',json={'name':'Measured sketch'})
                 self.assertEqual(saved.status_code,200,saved.text)
                 self.assertEqual(saved.json()['target_duration_seconds'],rendered)
@@ -118,3 +131,26 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(undo.status_code,200,undo.text)
                 self.assertEqual([l['name'] for l in undo.json()['layers']],['Original soundtrack'])
                 self.assertEqual(add.digest(original),checksum)
+
+    def test_search_audio_rejects_missing_empty_and_silent_wavs(self):
+        from backend.layers import digest, write_json
+        original=api.sound_path('jazz')
+        with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as directory:
+            root=Path(directory)
+            with patch('backend.layers.STORE',root):
+                client=TestClient(api.app)
+                folder=root/'jazz/cached'
+                folder.mkdir(parents=True)
+                api.layer_service.save('jazz',dict(source_sha256=digest(original),composition=[],auditions=[],
+                                       attempts=[dict(instrument='saxophone',run='cached',status='rejected')]))
+                target=folder/'target.wav'
+                path='/api/references/jazz/search-audio/cached/target'
+                silent=tone(2,0)
+                for contents, status in ((None,404),(tone(0),422),(silent,422),(tone(.15),422)):
+                    if contents is not None:
+                        target.write_bytes(contents)
+                    write_json(folder/'manifest.json',dict(model='sam-audio-base',source_sha256=digest(original),
+                               layers=[dict(id='target',file='target.wav',sha256=digest(target) if target.exists() else '')]))
+                    response=client.post(path)
+                    self.assertEqual(response.status_code,status,response.text)
+                    self.assertEqual(api.layer_service.state('jazz')['composition'],[])

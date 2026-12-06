@@ -118,7 +118,10 @@ class LayerService:
             if show_all or item['visible']:
                 layers.append(item)
         revision = hashlib.sha256(json.dumps(layers,sort_keys=True).encode()).hexdigest()[:16]
-        return dict(layers=layers, analysis=state, revision=revision)
+        active = {(ref['run'], ref['file']) for ref in (state or {}).get('composition',[])}
+        added = [key for key,ref in (state or {}).get('search_selections',{}).items()
+                 if (ref['run'],ref['file']) in active]
+        return dict(layers=layers, analysis=state, revision=revision, search_additions=added)
 
     def preparation(self, sound_id, annotation='', enqueue=False, retry=False):
         path = self.source(sound_id)
@@ -452,4 +455,6 @@ def router(source, metadata=lambda _: {}, service=None):
         return FileResponse(STORE/sound_id/run/filename, media_type='audio/wav')
     from backend.layer_review import attach
     attach(api,service)
+    from backend.search_layers import attach as attach_search_layers
+    attach_search_layers(api,service)
     return api

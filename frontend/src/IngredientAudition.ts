@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {LayerPlayer,type Controls} from './LayerPlayer';
 
 type AuditionLayer = {id:string;audio_url:string};
-export function useIngredientAudition(layers:AuditionLayer[],delays:Record<string,number>){
+export function useIngredientAudition(layers:AuditionLayer[],delays:Record<string,number>,referenceTrack?:string){
  const player=useRef<LayerPlayer|null>(null);
  const controls=useRef<Record<string,Controls>>({});
  const [mix,setMix]=useState<Record<string,Controls>>({});
@@ -44,7 +44,7 @@ export function useIngredientAudition(layers:AuditionLayer[],delays:Record<strin
  async function play(id:string){
   if(loading)return;
   setError('');setLoading(true);
-  const engine=player.current??(player.current=new LayerPlayer());
+  const engine=player.current??(player.current=new LayerPlayer(referenceTrack));
   try{
    await engine.context.resume();
    engine.pause();
@@ -65,7 +65,17 @@ export function useIngredientAudition(layers:AuditionLayer[],delays:Record<strin
   update(Object.fromEntries(Object.entries(controls.current).map(([key,value])=>
    [key,{...value,solo:false,mute:key!==id}])));
  }
- return {mix,change,toggleMute,play,switchTo,position,playing,loading,error,duration:player.current?.duration||0,
+ async function resume(){
+  const engine=player.current;
+  if(!engine||loading||engine.playing)return;
+  setError('');
+  try{
+   document.querySelectorAll('audio').forEach(audio=>audio.pause());
+   document.dispatchEvent(new CustomEvent('jamjar:audition',{detail:engine}));
+   await engine.play(controls.current);setPlaying(true);
+  }catch{setError('Could not resume the shared timeline.')}
+ }
+ return {mix,change,toggleMute,play,switchTo,resume,position,playing,loading,error,duration:player.current?.duration||0,
   pause:()=>{player.current?.pause();setPlaying(false)},
   seek:(value:number)=>{void player.current?.seek(value,controls.current);setPosition(value)},
  };

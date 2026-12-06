@@ -77,6 +77,7 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(client.post(path,json=request).status_code,422)
             request['approve_upload_and_cost'] = True
             url = path+'/'+request['id']
+            self.assertEqual(client.post(path,json={**request,'mode':'transformed_mix'}).status_code,422)
             self.assertEqual(client.post(path,json=request).status_code,202)
             try:
                 self.assertTrue(entered.wait(4))
@@ -91,6 +92,13 @@ class RepairTests(unittest.TestCase):
             self.assertFalse(response['layer_eligible'])
             self.assertEqual(response['instruments'],['piano','trumpet'])
             self.assertEqual(client.get(url+'/audio').content,original.read_bytes())
+            self.assertIn('original waveform',response['candidate_check']['block'])
+            self.assertEqual(client.post(url+'/save').status_code,409)
+            # A historical approved transformation still opens and saves with its original lineage.
+            archived = Path(temp)/uuid.UUID(request['id']).hex/'job.json'
+            previous = json.loads(archived.read_text())
+            previous['kind'] = 'transformed_mix'
+            archived.write_text(json.dumps(previous))
             saved = client.post(url+'/save').json()
             self.assertEqual(saved['lineage']['parent_sound_ids'],['jazz'])
             self.assertEqual(saved['lineage']['source_sha256'],checksum)

@@ -3,7 +3,7 @@ import {preparationLabel,requestPreparation,type Preparation} from './preparatio
 import {useIngredientAudition} from './IngredientAudition';
 import {AppliedRecipe,excerptLabel} from './AppliedRecipe';
 type Reference={id:string;title:string;audio_url:string;origin?:string;target_duration_seconds?:number};
-type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;manual_review?:{kind:string;replaced_layer_id?:string};quality?:{accepted:boolean}};
+type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;manual_review?:{kind:string;replaced_layer_id?:string;replaced_layer_ids?:string[]};quality?:{accepted:boolean}};
 function readDraft(key:string){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}}
 const DEFAULT_SETTINGS={timing_anchor:null,harmonic_anchor:null,bpm:{},time_factors:{},offsets:{},region_start:0,region_seconds:null};
 export function Combine({sources,annotations,onSave,projectDuration}:{sources:Reference[];annotations:Record<string,string>;onSave:(sound:any)=>void;projectDuration:number}){
@@ -60,7 +60,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
       const available=data.layers.filter((layer:Layer)=>layer.usable);
       const retained=(old[s.id]||[]).flatMap(id=>{
        if(available.some((layer:Layer)=>layer.id===id))return [id];
-       const replacement=available.find((layer:Layer)=>layer.id.endsWith('_residual')&&layer.manual_review?.replaced_layer_id===id);
+       const replacement=available.find((layer:Layer)=>(layer.id.endsWith('_residual')&&layer.manual_review?.replaced_layer_id===id)||layer.manual_review?.replaced_layer_ids?.includes(id));
        return replacement?[replacement.id]:[];
       });
       return {...old,[s.id]:[...new Set(retained)]};
@@ -145,6 +145,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
   {settings.extend_loop&&<button className="secondary" disabled={!!busy} onClick={()=>setSettings((o:any)=>({...o,extend_loop:false}))}>Use a single pass instead</button>}
   <label>Combination name<input aria-label="Combination name" value={name} maxLength={100} onChange={e=>setName(e.target.value)}/></label>
   <button disabled={!!busy||stale||!name.trim()} onClick={save}>Save to Moodboard</button> <button className="secondary" onClick={()=>setPreview(null)}>Try another combination</button>
+  {!stale&&<p><a href={`/api/combinations/${preview.id}/export`}>Download mix and aligned WAVs</a></p>}
  </article>}
  </section>
 }

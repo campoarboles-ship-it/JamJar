@@ -136,10 +136,15 @@ def attach(api,service):
             record=reviews.get(review_id)
             if not record:
                 raise HTTPException(404,'Unknown reviewed layer.')
-            if any(ref not in state['composition'] for ref in record['replacements']):
+            ids={(ref['run'],ref['file']) for ref in record['replacements']}
+            active={(ref['run'],ref['file']) for ref in state['composition']}
+            if not ids<=active:
                 raise HTTPException(409,'A later layer edit uses this replacement. Undo that edit first.')
-            state['composition']=[ref for ref in state['composition'] if ref not in record['replacements']]
-            if record['previous']:
+            state['composition']=[ref for ref in state['composition'] if (ref['run'],ref['file']) not in ids]
+            if 'previous_items' in record:
+                at=record['insert_at']
+                state['composition'][at:at]=record['previous_items']
+            elif record.get('previous'):
                 state['composition'].append(record['previous'])
             del reviews[review_id]
             service.save(sound_id,state)

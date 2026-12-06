@@ -1,6 +1,6 @@
 # JamJar
 
-Review archived SAM candidates from Music Layers, audition them against the original on a shared timeline, and use a confirmed experimental split in Combine. Add Instrument offers text-only candidates alongside transformed full mixes. Creative Brief accepts typed batch counts and durations. Voice & Melody records or uploads original audio locally for use in Moodboard and Combine. See the [layer workflow milestone evidence](docs/evidence/jamjar-layer-workflow.md).
+Open **Search details and audio** in Music Layers and use **Add to Music Layers** beside any playable SAM result. JamJar keeps the exact WAV, retires overlapping layers in the current arrangement and offers **Restore previous arrangement**. The layer also appears in Combine. Add Instrument creates separate text-only candidates, with shared playback, a manual offset, an optional first-onset alignment suggestion and a local audition render. Voice notes and soundtracks stay local during these requests. See the [audition and export milestone evidence](docs/evidence/jamjar-audition-export.md).
 
 Milestone 8 prepares layers locally when a reference is saved. In Combine, Play starts a shared audition and Unmask adds another layer at its current position. Layer timing provides independent offsets. Advanced alignment can repeat a chosen region to 15 seconds. See [listening results and controls](docs/evidence/milestone8.md).
 
@@ -18,7 +18,7 @@ Milestone 4 adds **Open Music Layers** on saved Moodboard cards. Separate with D
 
 JamJar is an AI-powered creative exploration and music pre-production web application. Start with a written vision, explore musical interpretations, collect favourite ideas, and develop a layered sketch with reusable creative lineage.
 
-**Current status:** Creative Brief, Discovery, Moodboard, Music Layers, Combine, experimental Add Instrument and local voice notes are available. Export remains a future workflow.
+Creative Brief, Discovery, Moodboard, Music Layers, Combine, experimental Add Instrument and local voice notes are available. Download the mix, aligned ingredient WAVs and render manifest from a current Combine preview or a saved combination. In a DAW, place the ingredient WAVs on individual tracks at the same start point. Use the mix WAV as a reference with its track muted during stem playback. For Live, disable automatic warping when importing. [Ableton's stem import instructions](https://help.ableton.com/hc/en-us/articles/360000843404-Importing-and-exporting-stems)
 
 ## Run the local application
 

@@ -50,7 +50,7 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
   const payload=r.request().postDataJSON();
   payloads.push(payload);
   const source=payload.source_id==='jazz'?jazz:electronic;
-  const job={id:payload.id,status:'running',source_title:source.title,instruments:payload.instruments,
+  const job={id:payload.id,status:'running',kind:'independent_candidate',source_title:source.title,instruments:payload.instruments,
     source_url:source.audio_url,audio_url:'/example-preview.wav',
     duration:15,settings:{prompt:'Musical direction',model:'stable-audio-3',strength:.35}};
   jobs.set(job.id,job);
@@ -63,28 +63,26 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
   if(r.request().method()==='DELETE')return r.fulfill({json:{id,status:'discarded'}});
   return r.fulfill({json:{...job,status:second?'failed':'ready',detail:second?'The provider declined this request.':undefined}});
  });
- await page.route('**/api/add-instrument/*/save',r=>r.fulfill({json:{
-  ...jazz,id:'new-mix',title:'Jazz source · piano, vibraphone',tags:'Transformed full mix'
- }}));
+ await page.route('**/api/add-instrument/*/accept',r=>r.fulfill({json:{layers:[]}}));
  await page.goto('/');
  await page.getByRole('button',{name:/Add Instrument/}).click();
  const source=page.getByLabel('Source soundtrack');
- const generate=page.getByRole('button',{name:'Generate transformed mix'});
- const approve=page.getByLabel('I approve the audio upload and one generation.');
+ const generate=page.getByRole('button',{name:'Generate instrument candidate'});
+ const approve=page.getByLabel('I approve one text-only generation.');
  await source.selectOption('jazz');
  await expect(page.getByRole('button',{name:'Piano',exact:true})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'Other',exact:true}).click();
  await page.getByLabel('Other instruments, separated by commas').fill('vibraphone, flute');
  await expect(generate).toBeDisabled();
  await approve.check();await generate.click();
- await expect(page.getByText('Generating your transformed mix…')).toBeVisible();
- await expect(page.getByRole('heading',{name:'Transformed full mix'})).toBeVisible();
+ await expect(page.getByText('Generating an instrument candidate…')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Experimental instrument candidate'})).toBeVisible();
  expect(payloads[0]).toMatchObject({source_id:'jazz',instruments:['Piano','vibraphone','flute'],role:'',
   approve_upload_and_cost:true});
- await page.getByRole('button',{name:'Mute preview'}).click();
- await expect(page.getByRole('button',{name:'Unmute preview'})).toBeVisible();
- await page.getByRole('button',{name:'Save separate mix to Moodboard'}).click();
- await expect(page.getByText('Saved as a separate Moodboard reference.',{exact:false})).toBeVisible();
+ await expect(page.getByText('Transformed full mix',{exact:true})).toHaveCount(0);
+ await page.getByRole('checkbox',{name:/I heard only/}).check();
+ await page.getByRole('button',{name:'Accept as experimental instrument layer'}).click();
+ await expect(page.getByText('Experimental instrument layer saved.',{exact:false})).toBeVisible();
  await source.selectOption('electronic');
  await page.getByRole('button',{name:'Trumpet',exact:true}).click();
  await approve.check();await generate.click();
@@ -94,7 +92,7 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
  await page.getByRole('button',{name:'Trumpet',exact:true}).click();
  await page.getByRole('button',{name:'Saxophone',exact:true}).click();
  await approve.check();await generate.click();
- await expect(page.getByRole('heading',{name:'Transformed full mix'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Experimental instrument candidate'})).toBeVisible();
  await page.getByRole('button',{name:'Discard preview'}).click();
  await expect(page.getByText('Preview discarded.',{exact:false})).toBeVisible();
  expect(payloads.map(r=>[r.source_id,r.instruments])).toEqual([
@@ -105,6 +103,5 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
  await expect(page.getByRole('button',{name:/piano, vibraphone, flute · jazz source · saved/i})).toBeVisible();
  await expect(page.getByRole('button',{name:/saxophone · electronic source · discarded/i})).toBeVisible();
  await page.locator('nav').getByRole('button',{name:'Moodboard'}).click();
- await expect(page.getByRole('heading',{name:'Jazz source · piano, vibraphone'})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Jazz source',exact:true})).toBeVisible();
 });
