@@ -38,7 +38,7 @@ test('known saxophone appears as playable shared layer and replaces the searched
  expect(combine.layers.find((layer:any)=>layer.id===extracted.id)).toMatchObject({usable:true,suggested:true,audio_url:extracted.audio_url});
 });
 
-test('archived jazz rejection exposes the searched source, both WAVs and an alternate input',async({page})=>{
+test('archived jazz rejection stays playable while new searches only use Demucs Other',async({page})=>{
  test.skip(!process.env.JAMJAR_KNOWN_FIXTURE,'Requires the isolated catalog with the archived jazz attempt.');
  await page.addInitScript(()=>localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({
   savedIds:['jazz'],annotations:{jazz:'Keep the tenor saxophone'},selectedIds:[],prompt:'',count:2,
@@ -52,7 +52,7 @@ test('archived jazz rejection exposes the searched source, both WAVs and an alte
  const media=await search.locator('audio').evaluateAll(players=>players.map(player=>(player as HTMLAudioElement).getAttribute('src')!));
  expect(media).toHaveLength(3);
  for (const url of media) expect((await page.request.get(url)).ok()).toBe(true);
- await search.getByRole('button',{name:'Search original for saxophone'}).click();
- await expect(page.getByLabel('Search in',{exact:true})).toHaveValue('original');
- await expect(page.getByLabel('Instrument description')).toHaveValue('saxophone');
+ await expect(page.getByText('SAM searches the saved Demucs Background / Other stem.')).toBeVisible();
+ await expect(search.getByRole('button',{name:'Search original for saxophone'})).toHaveCount(0);
+ expect((await page.request.post('/api/references/jazz/extract',{data:{prompt:'saxophone',input_source:'original'}})).status()).toBe(422);
 });

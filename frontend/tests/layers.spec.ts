@@ -38,7 +38,7 @@ test('composable inspiration and cached Music Layers journey',async({page})=>{
  await expect(page.getByRole('button',{name:'Mute drums',exact:true})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Pause layers',exact:true}).click();
  // Reopen the previously recorded audition. A new search would use the new model cache version.
- await expect(page.getByLabel('Search in',{exact:true}).locator('option[value="original"]')).toHaveText('Original mix (audition)');
+ await expect(page.getByText('SAM searches the saved Demucs Background / Other stem.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Solo Custom layer · acoustic guitar',exact:true})).toHaveCount(0);
  const catalog=await page.request.get('/api/references/generated_f26ab518ef63/layers?show_all=true').then(result=>result.json());
  const archived=catalog.layers.find((layer:any)=>layer.name==='Custom layer · acoustic guitar'&&layer.audition&&layer.audio_url);

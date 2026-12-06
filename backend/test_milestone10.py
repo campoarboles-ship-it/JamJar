@@ -13,7 +13,7 @@ from experiments.test_generation import ExperimentError
 
 
 class DiscoveryTests(unittest.TestCase):
-    def test_incremental_residual_chain_and_joint_view(self):
+    def test_only_demucs_other_is_used_after_an_accepted_split(self):
         with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as directory:
             root=Path(directory)
             source=root/'fixture.wav'; source.write_bytes(b'source')
@@ -52,16 +52,32 @@ class DiscoveryTests(unittest.TestCase):
                 while service.preparation('sample')['status']=='running' and time.monotonic()<deadline:time.sleep(.02)
                 result=service.catalog('sample',show_all=False)
                 self.assertEqual(service.preparation('sample',enqueue=True)['status'],'completed')
-                self.assertEqual(inputs,[('fixture.wav',''),('other.wav','saxophone'),('residual.wav','flute')])
+                self.assertEqual(inputs,[('fixture.wav',''),('other.wav','saxophone')])
                 self.assertNotEqual(revision,result['revision'])
-                self.assertEqual([x['name'] for x in result['layers']],['guitar','Saxophone','Flute','Background / Other'])
+                self.assertEqual([x['name'] for x in result['layers']],['guitar','Saxophone','Background / Other'])
+                audition=service.extract('sample','flute','residual')
+                self.assertEqual(audition['extraction']['status'],'audition')
+                self.assertEqual(inputs[-1],('other.wav','flute'))
+                self.assertEqual(service.catalog('sample')['analysis']['composition'],result['analysis']['composition'])
+                from fastapi import HTTPException
+                for mode in ('original','stem'):
+                    with self.assertRaises(HTTPException) as rejection:
+                        service.extract('sample','saxophone',mode)
+                    self.assertEqual(rejection.exception.status_code,422)
+                self.assertEqual(len(inputs),3)
+                with patch('backend.search_layers.matching_layer',return_value={'name':'guitar','correlation':.96}):
+                    duplicate=service.extract('sample','trumpet','residual')
+                self.assertEqual(duplicate['extraction']['status'],'rejected')
+                self.assertEqual(duplicate['extraction']['matching_layer']['name'],'guitar')
+                self.assertEqual(duplicate['analysis']['composition'],result['analysis']['composition'])
+                self.assertEqual(inputs[-1],('other.wav','trumpet'))
                 self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),original)
 
     def test_orphaned_running_attempt_can_be_resumed(self):
         with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as directory:
             root=Path(directory);source=root/'fixture.wav';source.write_bytes(b'source')
             service=LayerService(lambda _:source,lambda _:{'prompt':'saxophone'})
-            state=dict(composition=[dict(background=True)],meaningful=[],attempts=[dict(instrument='saxophone',status='running')])
+            state=dict(composition=[dict(background=True,file='other.wav')],meaningful=[],attempts=[dict(instrument='saxophone',status='running')])
             with patch.object(service,'catalog',return_value={'layers':[{'usable':True}],'analysis':state}),patch('backend.layers.PREPARATIONS',{}):
                 self.assertEqual(service.preparation('sample')['status'],'failed')
                 self.assertEqual(state['next_candidate']['instrument'],'saxophone')

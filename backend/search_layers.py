@@ -110,6 +110,25 @@ def overlapping_refs(service,sound_id,state,source_hash):
     return [ref for ref in current if not (ref.get('manual_review') or {}).get('provider_request')]
 
 
+def matching_layer(service,sound_id,source,target,quality):
+    if not quality or quality.get('failure_code')=='empty_target' or quality.get('reason')=='Negligible target energy':
+        return None
+    layers=[layer for layer in service.catalog(sound_id,show_all=False)['layers']
+            if layer['usable'] and not layer.get('residual') and not layer.get('custom') and not layer.get('manual_review')]
+    siblings={}
+    for layer in layers:
+        run,file=layer['audio_url'].split('/')[-2:]
+        siblings[layer['id']]=str(asset(sound_id,dict(run=run,file=file)))
+    if not siblings:
+        return None
+    scores=measure(dict(source=str(source),candidate=str(target),siblings=siblings,independent=True))['other_correlations']
+    best=max(layers,key=lambda layer:scores[layer['id']])
+    score=scores[best['id']]
+    if score>=.92:
+        return dict(id=best['id'],name=best['name'],correlation=round(score,3))
+    return None
+
+
 def attach(api,service):
     @api.get('/api/references/{sound_id}/search-audio/{run}/{choice}')
     def audio(sound_id:str,run:str,choice:Choice):
@@ -147,6 +166,11 @@ def attach(api,service):
                     selections[selection]=dict(run=ref['run'],file=ref['file'])
                     service.save(sound_id,state)
                     return service.catalog(sound_id)
+            if choice=='target':
+                input_audio=files_for(service,sound_id,run,'input',state,attempt,manifest)
+                match=matching_layer(service,sound_id,input_audio,path,quality)
+                if match:
+                    raise HTTPException(422,f'The estimated target closely matches the existing {match["name"]} layer.')
             replaced=overlapping_refs(service,sound_id,state,manifest['source_sha256'])
             review_id='search_'+uuid.uuid4().hex
             folder=storage.STORE/sound_id/review_id

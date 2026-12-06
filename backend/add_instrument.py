@@ -40,6 +40,7 @@ class Request(BaseModel):
 class Acceptance(BaseModel):
     confirmed: bool
     offset: float = Field(default=0,ge=-2,le=2)
+    allow_partial: bool = False
 
 
 class AuditionRender(BaseModel):
@@ -68,14 +69,23 @@ def transform(source, folder, job):
         except (OSError,ValueError,subprocess.SubprocessError):
             pass
     try:
-        timing=measure(dict(audition=True,source=str(source),candidate=str(source)))['source']
+        timing=measure(dict(guidance=str(source)))
         onset=timing['onset_seconds']
         if onset is not None and onset>.12:
             direction.append(f'Leave the first {onset:.1f} seconds open before playing.')
+        if timing['last_activity_seconds'] is not None:
+            end=timing['last_activity_seconds']
+            phrases=timing['phrases']
+            if len(phrases)>1:
+                start=phrases[-1][0]
+                direction.append(f'Include a closing phrase between {start:.1f} and {end:.1f} seconds.')
+            else:
+                direction.append(f'Continue the accompaniment through about {end:.1f} seconds.')
     except HTTPException:
         pass
     job['settings']['prompt']=' '.join([job['settings']['prompt'], *direction])
     report = dict(created_at=now(), max_calls=1, source_sha256=job['source_sha256'],
+                  provider_mode='text-to-audio',source_audio_uploaded=False,
                   sounds={'mix': dict(parameters=job['settings'], status='not_submitted',events=[],
                                       target_path=str(folder/'preview.wav'), parent_sound_ids=[job['source_id']])})
     experiment = AudioPilot(key,folder/'provider.json',report,source=None,timeout=150)
@@ -105,6 +115,8 @@ def router(row, public, register, metadata, service):
 
     def response(job):
         result = dict(job)
+        if job['kind']=='independent_candidate':
+            result.update(provider_mode='text-to-audio',source_audio_uploaded=False)
         if job['status'] in ('ready','saved'):
             result['audio_url'] = f'/api/add-instrument/{job["id"]}/audio'
             result['source_url'] = f'/api/sounds/{job["source_id"]}/audio'
@@ -306,7 +318,7 @@ def router(row, public, register, metadata, service):
                 output.parent.mkdir(parents=True,exist_ok=True)
                 refs=(state or {}).get('composition',[])
                 report=measure(dict(source=str(source),candidate=str(candidate),independent=True,offset=request.offset,
-                                    output=str(output),name=name,
+                                    output=str(output),name=name,allow_partial=request.allow_partial,
                                     siblings={ref['run']+'_'+ref['file']:str(asset(sound_id,ref))
                                               for ref in refs if asset(sound_id,ref).is_file()}))
                 if report.get('block'):
@@ -314,9 +326,11 @@ def router(row, public, register, metadata, service):
                 if not state:
                     duration,peaks=metadata(sound_id)
                     state=base_layer(service,sound_id,source,duration,peaks,'Original soundtrack')
-                result=publish(service,sound_id,state,review_id,name,None,report,None,
-                               dict(kind='Experimental accompaniment',provider_request=job['id'],source_sha256=job['source_sha256'],
+                result=publish(service,sound_id,state,review_id,report['layers'][0]['name'],None,report,None,
+                               dict(kind='Experimental partial accompaniment' if (report.get('fit') or {}).get('partial') else 'Experimental accompaniment',
+                                    provider_request=job['id'],source_sha256=job['source_sha256'],
                                     candidate_sha256=job['audio_sha256'],offset=request.offset,settings=job['settings'],
+                                    fit=report.get('fit'),provider_mode='text-to-audio',source_audio_uploaded=False,
                                     siblings_checked=report['other_correlations']))
                 job['status']='saved'
                 write_json(folder/'job.json',job)

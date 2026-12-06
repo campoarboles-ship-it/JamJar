@@ -130,13 +130,19 @@ test('compare the approved text-only candidate on a synchronized timeline',async
  await page.locator('nav').getByRole('button',{name:'Add Instrument'}).click();
  await expect(page.getByRole('heading',{name:'Experimental instrument candidate'})).toBeVisible();
  const timeline=page.getByRole('region',{name:'Synchronized audition'});
+ const fit=await page.request.get('/api/add-instrument/'+job+'/alignment').then(r=>r.json());
+ if(fit.fit?.partial){
+  await expect(page.getByText('Partial accompaniment',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save as partial layer'})).toBeDisabled();
+ }
  await timeline.getByRole('button',{name:/^Play Source (soundtrack|voice note)$/}).click();
  await timeline.getByRole('button',{name:'Unmask Instrument candidate',exact:true}).click();
  await expect(timeline.getByRole('button',{name:'Mute Instrument candidate',exact:true})).toBeEnabled();
  await timeline.getByRole('checkbox',{name:'Desync'}).check();
  await timeline.getByRole('spinbutton',{name:'Candidate offset'}).fill('0.139');
  await expect(timeline.getByRole('button',{name:'Pause audition'})).toBeEnabled();
- await expect(page.getByRole('button',{name:'Accept as experimental instrument layer'})).toBeDisabled();
+ const save=page.getByRole('button',{name:/^(Accept as experimental instrument layer|Save as partial layer)$/});
+ await expect(save).toBeDisabled();
  await timeline.getByRole('button',{name:'Pause audition'}).click();
  const playhead=timeline.getByRole('slider',{name:'Review playhead'});
  await playhead.fill('1.4');

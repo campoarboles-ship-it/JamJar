@@ -286,9 +286,19 @@ class LayerService:
         write_json(folder/'manifest.json', data)
         return data['quality']
 
+    def demucs_other(self, sound_id, state):
+        manifests=self.manifests(sound_id)
+        runs={run for run,data in manifests.items() if data['model']=='htdemucs_6s'
+              and any(layer['id']=='other' and layer['file']=='other.wav' for layer in data['layers'])}
+        active=next((ref for ref in state['composition'] if ref.get('background')
+                     and ref['file']=='other.wav' and ref['run'] in runs),None)
+        if active:
+            return active
+        return dict(run=min(runs),file='other.wav') if runs else None
+
     def pending(self, sound_id, state, annotation):
         if ((self.metadata(sound_id).get('lineage') or {}).get('operation') == 'transformation + mixing'
-                or not any(ref.get('background') for ref in state['composition'])):
+                or not any(ref.get('background') and ref.get('file')=='other.wav' for ref in state['composition'])):
             state.update(complete=True,next_candidate=None)
             return
         prompt = self.metadata(sound_id).get('prompt') or ''
@@ -341,7 +351,11 @@ class LayerService:
 
     def peel(self, sound_id, state, attempt):
         start = time.perf_counter()
-        background = next(x for x in state['composition'] if x.get('background'))
+        background = self.demucs_other(sound_id,state)
+        if not background:
+            attempt.update(status='failed',reason='No Demucs Other stem is available to search.')
+            return
+        can_replace=background in state['composition']
         path = STORE/sound_id/background['run']/background['file']
         attempt.update(source_label='Background / Other',model=SAM_MODEL,settings=SAM_CACHE_SETTINGS,
                        cache_version=SAM_CACHE_VERSION,
@@ -351,15 +365,26 @@ class LayerService:
             if not complete_sam_pair(STORE/sound_id/run,data):
                 raise HTTPException(502,'SAM did not return both WAVs. The background layer is preserved.')
             quality = self.quality(sound_id, path, run, data)
+            from backend.search_layers import matching_layer
+            try:
+                match=matching_layer(self,sound_id,path,STORE/sound_id/run/'target.wav',quality)
+            except HTTPException:
+                match=None
+            if match:
+                quality=dict(quality,accepted=False,reason='Estimated target matches an existing dedicated layer')
+                attempt['matching_layer']=match
             attempt.update(run=run, input_asset=str(path.relative_to(ROOT)), quality=quality, cached=cached,
                            cache_version=data.get('cache_version',SAM_CACHE_VERSION),
                            timings=data.get('timings',{}),
                            inference_seconds=data.get('timings',{}).get('inference_seconds',data['processing_seconds']),
-                           status='accepted' if quality['accepted'] else 'rejected')
-            if quality['accepted']:
+                           status='accepted' if quality['accepted'] and can_replace else 'audition' if quality['accepted'] else 'rejected')
+            if quality['accepted'] and can_replace:
                 target = dict(run=run, file='target.wav', name=attempt['instrument'].capitalize(), automatic=True)
                 remaining = dict(run=run, file='residual.wav', background=True, automatic=True)
                 state['composition'] = [x for x in state['composition'] if x != background] + [target, remaining]
+            elif quality['accepted']:
+                state['auditions'] = [x for x in state['auditions'] if x['run']!=run] + [
+                    dict(run=run,file=x['file'],audition=True) for x in data['layers']]
         except HTTPException as error:
             attempt.update(status='failed', reason=error.detail)
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -367,52 +392,31 @@ class LayerService:
         finally:
             attempt['elapsed_seconds'] = time.perf_counter()-start
 
-    def extract(self, sound_id, prompt, input_source, layer_id=None):
+    def extract(self, sound_id, prompt, input_source):
         prompt = ' '.join(prompt.lower().split())
-        if not prompt: raise HTTPException(422, 'Describe an instrument')
+        if not prompt:
+            raise HTTPException(422,'Describe an instrument.')
+        if input_source!='residual':
+            raise HTTPException(422,'SAM only searches the Demucs Background / Other stem.')
         with MODEL_LOCK:
             state = self.state(sound_id)
-            if input_source == 'residual' and state and any(x.get('background') for x in state['composition']):
-                old = next((x for x in state['manual_attempts']+state['attempts'] if x['prompt']==prompt and x['status']=='accepted'), None)
-                if old:
-                    catalog = self.catalog(sound_id)
-                    if any(layer['id']==old.get('run','')+'_target' and layer['usable'] for layer in catalog['layers']):
-                        return dict(**catalog,cached=True,extraction=dict(old,cached=True))
-                    raise HTTPException(409,'The earlier target is unavailable. Try an original-mix audition.')
-                background = next(x for x in state['composition'] if x.get('background'))
-                attempt = dict(prompt=prompt, instrument=prompt, evidence='manual', background=dict(background))
-                self.peel(sound_id, state, attempt)
-                state['manual_attempts'] = [x for x in state['manual_attempts'] if x.get('run')!=attempt.get('run')
-                                            or x.get('prompt')!=prompt] + [attempt]
-                if digest(self.source(sound_id))!=state['source_sha256']:
-                    raise HTTPException(409,'Source changed during extraction. Try the current reference again.')
-                self.save(sound_id, state)
-                return dict(**self.catalog(sound_id), cached=attempt.get('cached', False), extraction=attempt)
-            if input_source=='residual':
-                raise HTTPException(409,'No background layer is ready. Prepare layers or explicitly choose Original mix (audition).')
-            path = self.source(sound_id)
-            source_label, input_url = 'Original mix', f'/api/sounds/{sound_id}/audio'
-            if input_source == 'stem':
-                chosen = next((layer for layer in self.catalog(sound_id)['layers']
-                               if layer['id']==layer_id and layer['usable'] and not layer.get('residual')
-                               and not layer.get('custom')), None)
-                if chosen is None:
-                    raise HTTPException(422,'Choose a usable standard layer to audition.')
-                parent_run, filename = chosen['audio_url'].split('/')[-2:]
-                path = STORE/sound_id/parent_run/filename
-                source_label, input_url = chosen['name'], chosen['audio_url']
-            run, data, cached = self.run(sound_id, path, 'sam', prompt)
-            quality = self.quality(sound_id, path, run, data)
-            attempt = dict(instrument=prompt,run=run,source_label=source_label,input_url=input_url,
-                           status='audition' if quality['accepted'] else 'rejected',quality=quality,cached=cached)
-            if state:
-                if digest(self.source(sound_id)) != state['source_sha256']:
-                    raise HTTPException(409,'Source changed during extraction.')
-                state['auditions'] = [x for x in state['auditions'] if x['run']!=run] + [
-                    dict(run=run,file=x['file'],audition=True,rejected=not quality['accepted']) for x in data['layers']]
-                state['manual_attempts'] = [x for x in state['manual_attempts'] if x.get('run')!=run] + [attempt]
-                self.save(sound_id, state)
-            return dict(**self.catalog(sound_id), cached=cached, extraction=attempt)
+            if not state or not self.demucs_other(sound_id,state):
+                raise HTTPException(409,'Prepare the Demucs Background / Other stem before searching.')
+            old=next((attempt for attempt in state['manual_attempts']+state['attempts']
+                      if attempt.get('prompt')==prompt and attempt['status']=='accepted'),None)
+            if old:
+                catalog=self.catalog(sound_id)
+                if any(layer['id']==old.get('run','')+'_target' and layer['usable'] for layer in catalog['layers']):
+                    return dict(**catalog,cached=True,extraction=dict(old,cached=True))
+            attempt=dict(prompt=prompt,instrument=prompt,evidence='manual')
+            self.peel(sound_id,state,attempt)
+            state['manual_attempts']=[item for item in state['manual_attempts']
+                                      if item.get('run')!=attempt.get('run') or item.get('prompt')!=prompt]+[attempt]
+            if digest(self.source(sound_id))!=state['source_sha256']:
+                raise HTTPException(409,'Source changed during extraction. Try the current reference again.')
+            self.save(sound_id,state)
+            return dict(**self.catalog(sound_id),cached=attempt.get('cached',False),extraction=attempt)
+
 
 def router(source, metadata=lambda _: {}, service=None):
     api = APIRouter()
@@ -448,7 +452,7 @@ def router(source, metadata=lambda _: {}, service=None):
             return dict(**service.catalog(sound_id), cached=cached)
     @api.post('/api/references/{sound_id}/extract')
     def extract(sound_id: str, request: Extraction):
-        return service.extract(sound_id, request.prompt, request.input_source, request.layer_id)
+        return service.extract(sound_id, request.prompt, request.input_source)
     @api.get('/api/references/{sound_id}/layers/{run}/{filename}')
     def media(sound_id: str, run: str, filename: str):
         manifest = service.manifests(sound_id).get(run)

@@ -205,6 +205,8 @@ class RepairTests(unittest.TestCase):
             original.mkdir(parents=True)
             input_audio=original/'other.wav'
             input_audio.write_bytes(b'demucs residual')
+            write_json(original/'manifest.json',dict(model='htdemucs_6s',source_sha256=digest(source),
+                       layers=[dict(id='other',file='other.wav')]))
             state=dict(composition=[background])
             attempt=dict(prompt='saxophone',instrument='saxophone',status='running')
             with patch.object(service,'run',return_value=('phantom',{'quality':{'accepted':True},'layers':[]},False)), \

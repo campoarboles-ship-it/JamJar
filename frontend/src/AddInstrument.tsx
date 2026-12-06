@@ -4,7 +4,7 @@ import {SharedAudition,type AuditionRender} from './SharedAudition';
 type Source={id:string;title:string;duration?:number;lineage?:{operation?:string}};
 type Preview={source_url:string;audio_url:string;duration:number;settings:{prompt:string;model:string;}};
 type Timing={duration:number;onset_seconds:number|null;last_activity_seconds:number|null};
-type Alignment={source:Timing;candidate:Timing;suggested_offset:number|null};
+type Alignment={source:Timing;candidate:Timing;suggested_offset:number|null;fit?:{minimum_candidate_end:number}};
 type Job=Partial<Preview>&{id:string;status:'queued'|'running'|'ready'|'failed'|'interrupted'|'discarded'|'saved';detail?:string;source_title?:string;voice_source?:boolean;instruments?:string[];kind?:string;candidate_check?:{block?:string}};
 const instruments=[['🎹','Piano'],['🎸','Guitar'],['🎷','Saxophone'],['🎺','Trumpet'],
  ['🎻','Strings'],['🥁','Drums'],['♫','Bass'],['∿','Synthesizer']];
@@ -36,6 +36,11 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
  const checking=!!requestId&&!job&&!error;
  const savedSource=sources.find(item=>item.id===source);
  const note=annotations[source]||'';
+ const candidateEnd=alignment?.candidate?.last_activity_seconds;
+ const endingGap=alignment?.source?.last_activity_seconds!=null&&candidateEnd!=null
+  ?Math.max(0,alignment.source.last_activity_seconds-candidateEnd-offset):null;
+ const partial=alignment?.fit&&candidateEnd!=null
+  &&Math.round((candidateEnd+offset)*1000)/1000<alignment.fit.minimum_candidate_end;
  function record(item:Job){
   setHistory(old=>[item,...old.filter(previous=>previous.id!==item.id)]);
  }
@@ -99,7 +104,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   return()=>URL.revokeObjectURL(url);
  },[rendered]);
  function updateOffset(value:number){
-  setOffset(value);setRendered(null);
+  setOffset(value);setRendered(null);setConfirmed(false);
  }
  function clear(){
   setRequestId('');localStorage.removeItem(storageKey);setJob(null);setError('');setConsent(false);setConfirmed(false);setOffset(0);
@@ -155,8 +160,8 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   setBusy(true);setError('');
   try{
    await checked(await fetch('/api/add-instrument/'+job.id+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({confirmed,offset})}));
-   record({...job,status:'saved'});clear();setNotice('Experimental instrument layer saved. Open Music Layers or Combine to use it.');
+    body:JSON.stringify({confirmed,offset,allow_partial:!!partial})}));
+   record({...job,status:'saved'});clear();setNotice(partial?'Partial instrument layer saved.':'Experimental instrument layer saved. Open Music Layers or Combine to use it.');
   }catch(e){setError((e as Error).message)}
   finally{setBusy(false)}
  }
@@ -181,7 +186,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
     <button type="button" className="instrument-tile" aria-pressed={other} onClick={()=>{selectionEdited.current=true;setOther(v=>!v);setConsent(false)}}><span aria-hidden="true">＋</span>Other</button></div>
     {other&&<label className="stacked-field">Other instruments, separated by commas<input value={names} maxLength={350} onChange={e=>{setNames(e.target.value);setConsent(false)}} placeholder="Muted horn, vibraphone"/></label>}
     <label className="stacked-field">Role (optional)<input value={role} maxLength={300} onChange={e=>{setRole(e.target.value);setConsent(false)}} placeholder="Soft accompaniment with space for the melody"/></label>
-    <p>Up to 8 credits for one candidate. Your source audio stays on this device.</p>
+    <p>JamJar measures timing locally and sends a text prompt. Your source audio stays on this device. Up to 8 credits.</p>
     <label className="upload-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I approve one text-only generation.</label>
    </fieldset>
    <button disabled={!savedSource||!requested.length||requested.length>8||!consent||!!requestId||demoMode||active}>Generate instrument candidate</button>
@@ -191,7 +196,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   {(job?.detail||notice)&&<p className="status-panel" role="status">{job?.detail||notice}</p>}
   {requestId&&!checking&&!active&&<button type="button" className="secondary" onClick={clear}>Start another request</button>}
   {job?.kind==='independent_candidate'&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
-   <div className="candidate-header"><h2>Experimental instrument candidate</h2><span>{job.status==='saved'?'Saved to Music Layers':'Ready to audition'}</span></div>
+   <div className="candidate-header"><h2>Experimental instrument candidate</h2><span>{job.status==='saved'?'Saved to Music Layers':partial?'Partial accompaniment':'Ready to audition'}</span></div>
    <p>Play both parts to judge fit and listen for bleed.</p>
    {job.candidate_check?.block&&<p role="status">{job.candidate_check.block}</p>}
    <p className="audition-source-name">{job.source_title} · {(job.instruments||[]).join(', ')}</p>
@@ -202,6 +207,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
    {alignment&&<div className="audition-timing-note">
     <p>First sustained activity: source {formatOnset(alignment.source)} · candidate {formatOnset(alignment.candidate)}. Check that the phrases and ending fit.</p>
     {alignment.source.last_activity_seconds!==null&&alignment.candidate.last_activity_seconds!==null&&Math.abs(alignment.source.last_activity_seconds-alignment.candidate.last_activity_seconds)>1&&<p>Last sustained activity: source {alignment.source.last_activity_seconds.toFixed(2)} s · candidate {alignment.candidate.last_activity_seconds.toFixed(2)} s.</p>}
+    {partial&&endingGap!==null&&<p role="status">The candidate falls quiet {endingGap.toFixed(2)} seconds before the source ending. Save it as a partial layer if this section works for you.</p>}
     {alignment.suggested_offset!==null&&<button type="button" className="secondary" onClick={()=>updateOffset(alignment.suggested_offset!)}>
      Try onset offset {alignment.suggested_offset>0?'+':''}{alignment.suggested_offset.toFixed(2)} s
     </button>}
@@ -209,9 +215,9 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
    {renderUrl&&<label className="stacked-field">Rendered audition snapshot<audio controls src={renderUrl} onPlay={stopOther}/></label>}
    <details><summary>Source guidance and prompt</summary><p>{job.settings?.prompt}</p></details>
    {job.status==='ready'&&<>
-    <label><input type="checkbox" disabled={!!job.candidate_check?.block} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I heard only the requested contribution and checked that it fits with the source.</label>
+    <label><input type="checkbox" disabled={!!job.candidate_check?.block} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> {partial?'I listened and want to keep this shorter section as a partial layer.':'I heard only the requested contribution and checked that it fits with the source.'}</label>
     <div className="preview-actions">
-     <button type="button" disabled={busy||!confirmed||!!job.candidate_check?.block} onClick={()=>void accept()}>Accept as experimental instrument layer</button>
+     <button type="button" disabled={busy||!confirmed||!!job.candidate_check?.block} onClick={()=>void accept()}>{partial?'Save as partial layer':'Accept as experimental instrument layer'}</button>
      <button type="button" disabled={busy} className="secondary" onClick={()=>void discard()}>Discard preview</button>
     </div>
    </>}

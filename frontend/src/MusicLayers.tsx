@@ -4,7 +4,7 @@ import {preparationLabel,requestPreparation} from './preparation';
 import {AppliedRecipe} from './AppliedRecipe';
 type Layer={id:string;name:string;audio_url:string;peaks:number[];silent:boolean;custom:boolean;residual:boolean;audition?:boolean;visible?:boolean;usable?:boolean;status?:string;review_id?:string;manual_review?:{kind:string;provider_request?:string;sam_run?:string;candidate?:string;method?:string;replaced_names?:string[];original_decision?:{reason?:string}}};
 type Attempt={instrument:string;status:string;run?:string;input_asset?:string;input_url?:string;source_label?:string;
- cached?:boolean;reason?:string;quality?:{reason:string;failure_code?:string};model?:string};
+ cached?:boolean;reason?:string;quality?:{reason:string;failure_code?:string};model?:string;matching_layer?:{name:string;correlation:number}};
 type Result={layers:Layer[];revision?:string;analysis?:{attempts:Attempt[];manual_attempts?:Attempt[]};extraction?:Attempt;cached?:boolean;search_additions?:string[]};
 const emptyTarget=(attempt:Attempt)=>attempt.status==='rejected'&&(attempt.quality?.failure_code==='empty_target'||attempt.quality?.reason==='Negligible target energy');
 const emptyTargetMessage='SAM did not extract the requested instrument; it remains in the background';
@@ -13,7 +13,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[prompt,setPrompt]=useState(''),[all,setAll]=useState(false),[time,setTime]=useState(0),[playing,setPlaying]=useState(false);
  const [added,setAdded]=useState<string[]>([]),[naming,setNaming]=useState<{id:string;value:string}|null>(null);
  const [attempts,setAttempts]=useState<Attempt[]>([]);
- const [inputSource,setInputSource]=useState('residual'),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
+ const [notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
  const engine=useRef<LayerPlayer|null>(null),mounted=useRef(true);
  const controlsRef=useRef(controls);
  controlsRef.current=controls;
@@ -72,9 +72,8 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
   if(busy)return;
   setBusy(`Looking for ${prompt}…`);setError('');setNotice('');
   try{
-   const layerId=inputSource.startsWith('stem:')?inputSource.slice(5):undefined;
    const response=await fetch(`/api/references/${sound.id}/extract`,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({prompt,input_source:layerId?'stem':inputSource,layer_id:layerId})});
+    body:JSON.stringify({prompt})});
    const data:Result&{detail?:string}=await response.json();
    if(!response.ok)throw Error(data.detail);
    if(!mounted.current)return;
@@ -133,26 +132,23 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
  {naming?.id===l.id&&<div className="layer-name"><label>Layer name <input value={naming.value} maxLength={120} onChange={e=>setNaming({...naming,value:e.target.value})}/></label> <button disabled={!!busy||!naming.value.trim()} onClick={()=>void rename()}>Save name</button></div>}
  {l.manual_review?.replaced_names&&<details className="layer-warning"><summary>Search audio details</summary><p>Replaces {l.manual_review.replaced_names.join(', ')||'the related source'} in this arrangement. The file may contain several instruments.</p>{l.manual_review.original_decision?.reason&&<p>Original signal check · {l.manual_review.original_decision.reason}</p>}</details>}
 </article>})}</>}
- <form onSubmit={e=>{e.preventDefault();void extract()}}><h2>Find another instrument</h2><p>Start with Background / Other. Searches of the original or a dedicated layer are available as separate auditions.</p>
- <div className="search-fields"><label>Search in <select aria-label="Search in" value={inputSource} onChange={e=>setInputSource(e.target.value)}>
- <option value="residual">Background / Other</option><option value="original">Original mix (audition)</option>
- {layers.filter(l=>l.usable&&!l.custom&&!l.residual).map(l=><option key={l.id} value={'stem:'+l.id}>{l.name} (audition)</option>)}
- </select></label><input aria-label="Instrument description" placeholder="Saxophone, ambient synthesizer…" value={prompt} maxLength={200} onChange={e=>setPrompt(e.target.value)}/><button disabled={!!busy||!prompt.trim()}>Extract instrument</button></div></form>
+ <form onSubmit={e=>{e.preventDefault();void extract()}}><h2>Find another instrument</h2><p>SAM searches the saved Demucs Background / Other stem.</p>
+ <div className="search-fields"><input aria-label="Instrument description" placeholder="Saxophone, ambient synthesizer…" value={prompt} maxLength={200} onChange={e=>setPrompt(e.target.value)}/><button disabled={!!busy||!prompt.trim()}>Extract instrument</button></div></form>
  {last&&<div className="extraction-outcome"><p role="status">{emptyTarget(last)?emptyTargetMessage:last.status==='rejected'?`We couldn’t isolate ${last.instrument} cleanly.`:last.status==='failed'?`The ${last.instrument} search could not finish.`:last.status==='accepted'?`A ${last.instrument} layer is ready to audition.`:`Audition ${last.instrument} separately.`}</p>
  <details><summary>Search details and audio</summary>
  {outcomes.map((attempt,index)=><div className="attempt-review" key={`${attempt.run||attempt.instrument}-${index}`}>
  <strong>{attempt.instrument} · {attempt.source_label||'Background / Other'}</strong>
  <p>{attempt.cached===true?'Cached result':attempt.cached===false?'Fresh search':'Recorded search'}{attempt.model&&` · SAM ${attempt.model}`} · {attempt.quality?.reason||attempt.reason||attempt.status}</p>
+ {attempt.matching_layer&&<p>The estimated target closely matches the existing {attempt.matching_layer.name} layer.</p>}
  {attempt!==last&&emptyTarget(attempt)&&<p>{emptyTargetMessage}</p>}
  {attempt.run&&[['input','Search input'],['target','Estimated target'],['residual','Remaining audio']].map(([choice,label])=>{
   const saved=added.includes(attempt.run+'/'+choice);
-  const unavailable=choice==='target'&&emptyTarget(attempt);
+  const unavailable=choice==='target'&&(emptyTarget(attempt)||!!attempt.matching_layer);
   return <div className="search-audio-row" key={choice}>
    <label>{label}{choice==='residual'&&<small className="search-audio-type"> · Mixed background audio</small>}<audio controls preload="metadata" src={`/api/references/${sound.id}/search-audio/${attempt.run}/${choice}`}/></label>
-   <button type="button" disabled={!!busy||saved||unavailable} onClick={()=>void addSearchAudio(attempt.run!,choice)}>{unavailable?'Target too quiet to add':saved?'Added to Music Layers':'Add to Music Layers'}</button>
+   <button type="button" disabled={!!busy||saved||unavailable} onClick={()=>void addSearchAudio(attempt.run!,choice)}>{unavailable?(attempt.matching_layer?'Target matches an existing layer':'Target too quiet to add'):saved?'Added to Music Layers':'Add to Music Layers'}</button>
   </div>;
  })}
- {attempt.source_label!=='Original mix'&&<button type="button" onClick={()=>{setInputSource('original');setPrompt(attempt.instrument)}}>Search original for {attempt.instrument}</button>}
  </div>)}
  </details></div>}</section>;
 }
