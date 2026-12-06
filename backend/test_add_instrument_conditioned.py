@@ -71,7 +71,6 @@ class ConditionedInstrumentTest(unittest.TestCase):
                     self.assertEqual(job['playback_sha256'],add.digest(source))
                     self.assertEqual(client.post('/api/add-instrument',json=payload).status_code,202)
                     self.assertEqual(len(calls),1)
-                    self.assertEqual(client.post(path+'/save').status_code,409)
                     self.assertEqual(client.post(path+'/accept',json={'confirmed':False}).status_code,422)
                     accepted=client.post(path+'/accept',json={'confirmed':True})
                     self.assertEqual(accepted.status_code,200,accepted.text)

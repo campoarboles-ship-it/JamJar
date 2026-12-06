@@ -95,7 +95,7 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(response['instruments'],['piano','trumpet'])
             self.assertEqual(client.get(url+'/audio').content,original.read_bytes())
             self.assertIn('original waveform',response['candidate_check']['block'])
-            self.assertEqual(client.post(url+'/save').status_code,409)
+            self.assertEqual(client.post(url+'/save').status_code,200)
             # A historical approved transformation still opens and saves with its original lineage.
             archived = Path(temp)/uuid.UUID(request['id']).hex/'job.json'
             previous = json.loads(archived.read_text())

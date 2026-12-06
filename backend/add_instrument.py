@@ -317,10 +317,10 @@ def router(row, public, register, metadata, service):
             folder, job = load(id)
             if job['status'] not in ('ready','saved'):
                 raise HTTPException(409,'A validated preview is required.')
-            if job['kind']!='transformed_mix':
+            if job['kind'] not in ('transformed_mix','source_conditioned'):
                 raise HTTPException(409,'Use the instrument-layer review for this candidate.')
             source = row(job['source_id'])
-            if digest(ROOT/source['path']) != job['source_sha256']:
+            if digest(ROOT/job.get('source_asset',source['path'])) != job['source_sha256']:
                 raise HTTPException(409,'The source changed after generation.')
             path = folder/'preview.wav'
             if not path.is_file() or digest(path) != job['audio_sha256']:

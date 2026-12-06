@@ -22,7 +22,7 @@ async function checked(response:Response){
  return data;
 }
 
-export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];annotations:Record<string,string>;demoMode:boolean}){
+export function AddInstrument({sources,annotations,demoMode,onSave}:{sources:Source[];annotations:Record<string,string>;demoMode:boolean;onSave:(sound:any)=>void}){
  const [source,setSource]=useState(''),[selected,setSelected]=useState<string[]>([]),[other,setOther]=useState(false);
  const [names,setNames]=useState(''),[role,setRole]=useState(''),[consent,setConsent]=useState(false);
  const [job,setJob]=useState<Job|null>(null);
@@ -139,6 +139,15 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
    setError(failure instanceof Error?failure.message:'Submission could not be confirmed.');
   }finally{submitting.current=false;setBusy(false)}
  }
+ async function saveSoundtrack(){
+  if(!job||busy)return;
+  setBusy(true);setError('');
+  try{
+   const sound=await checked(await fetch('/api/add-instrument/'+job.id+'/save',{method:'POST'}));
+   record({...job,status:'saved'});setJob({...job,status:'saved'});onSave(sound);
+  }catch(failure){setError(failure instanceof Error?failure.message:'Could not save the soundtrack.')}
+  finally{setBusy(false)}
+ }
  async function discard(){
   if(!job||busy)return;
   setBusy(true);setError('');
@@ -200,8 +209,8 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   {(job?.detail||notice)&&<p className="status-panel" role="status">{job?.detail||notice}</p>}
   {requestId&&!checking&&!active&&<button type="button" className="secondary" onClick={clear}>Start another request</button>}
   {job&&supported(job)&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
-   <div className="candidate-header"><h2>{independent(job)?'Experimental instrument candidate':'Transformed full mix · comparison only'}</h2><span>{job.status==='saved'?'Saved to Music Layers':partial?'Partial accompaniment':independent(job)?'Ready to audition':'Not an isolated instrument'}</span></div>
-   <p>{independent(job)?'Audition each part, then both together. Check the requested instrument, source bleed, phrase changes and the ending.':'Switch between the source and provider result to compare. This full mix cannot be overlaid or added as an instrument.'}</p>
+   <div className="candidate-header"><h2>{independent(job)?'Experimental instrument candidate':'Transformed full mix · comparison only'}</h2><span>{job.status==='saved'?(independent(job)?'Saved to Music Layers':'Saved soundtrack'):partial?'Partial accompaniment':independent(job)?'Ready to audition':'Not an isolated instrument'}</span></div>
+   <p>{independent(job)?'Audition each part, then both together. Check the requested instrument, source bleed, phrase changes and the ending.':'Switch between the source and provider result to compare. Save this full mix as a soundtrack, then open Music Layers to extract its instruments.'}</p>
    {job.candidate_check?.block&&<p role="status">{job.candidate_check.block}</p>}
    <p className="audition-source-name">{job.source_title} · {(job.instruments||[]).join(', ')}</p>
    <SharedAudition key={job.id} mixable={canMix} offset={offset} onOffset={updateOffset} render={renderAudition} tracks={[
@@ -221,6 +230,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
    <details><summary>Source guidance and prompt</summary><p>{job.settings?.prompt}</p>{conditioned&&<p>Source: {job.source_id} · SHA-256: {job.source_sha256}<br/>Provider duration: {job.settings?.duration} s · Strength: {job.settings?.strength}. Excess extracted tail is cropped to the source timeline; short results are rejected.</p>}</details>
    {job.transformed_url&&independent(job)&&<details><summary>Provider full mix · comparison only</summary><audio controls src={job.transformed_url} onPlay={stopOther}/></details>}
    {conditioned&&<p>Request mode: {job.provider_mode} · Source upload: {job.source_audio_uploaded?'accepted by provider':'not confirmed'} · Provider ID: {job.provider_request_id||'not returned'}</p>}
+   {conditioned&&<button type="button" disabled={busy} onClick={()=>void saveSoundtrack()}>Save full mix to Moodboard</button>}
    {job.status==='ready'&&<>
     <label><input type="checkbox" disabled={!canMix||(conditioned&&!!partial)} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> {partial?'I listened and want to keep this shorter section as a partial layer.':'I heard the requested instrument, no substantial source duplication, matching attacks and phrase changes, and full ending coverage; Play, Unmask and seek stayed synchronized.'}</label>
     <div className="preview-actions">
