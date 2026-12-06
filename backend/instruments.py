@@ -39,7 +39,7 @@ def mentions(text):
 
 def candidates(prompt, annotation, meaningful):
     result, seen = [], set(meaningful)
-    for evidence, text in [('generation_prompt', prompt), ('annotation', annotation)]:
+    for evidence, text in [('annotation', annotation), ('generation_prompt', prompt)]:
         for _, instrument, phrase in mentions(text or ''):
             if instrument in seen: continue
             seen.add(instrument)

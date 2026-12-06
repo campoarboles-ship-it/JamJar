@@ -1,5 +1,5 @@
 """Local analysis and conservative transformation. No model or provider calls."""
-import json, sys, time, subprocess, hashlib
+import json, os, sys, time, subprocess, hashlib
 from pathlib import Path
 import numpy as np
 import librosa
@@ -171,6 +171,9 @@ def run(job, folder):
 
 if __name__=='__main__':
     if sys.argv[1]=='--inspect':
-        run({'inspect':sys.argv[2]},Path(__file__).resolve().parents[1]/'data/combinations/inspection')
+        default=Path(__file__).resolve().parents[1]/'data'
+        inspection=Path(os.environ.get('JAMJAR_DATA_DIR',str(default)))/'combinations/inspection'
+        inspection.parent.mkdir(parents=True,exist_ok=True)
+        run({'inspect':sys.argv[2]},inspection)
     else:
         folder=Path(sys.argv[1]); run(json.loads((folder/'job.json').read_text()),folder)
