@@ -18,8 +18,8 @@ test('transparent supplied logo renders at desktop and narrow widths', async ({p
  await input.focus();
  const paints=await page.evaluate(()=>(window as any).briefPaints as string[][]);
  expect(paints.length).toBeGreaterThan(0);
- expect(paints[0][0]).toContain('rgb(43, 32, 43)');
- expect(paints[0][1]).toBe('rgb(24, 22, 27)');
+ expect(paints[0][0]).toContain('rgb(51, 33, 52)');
+ expect(paints[0][1]).toBe('rgb(35, 21, 33)');
  expect(paints.every(sample=>sample.join()===paints[0].join())).toBe(true);
  const logo=page.getByRole('img',{name:'JamJar — unseal your sound.'});
  await expect(logo).toBeVisible();

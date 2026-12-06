@@ -2,7 +2,6 @@ import {useEffect,useRef,useState} from 'react';
 import {preparationLabel,requestPreparation,type Preparation} from './preparation';
 import {useIngredientAudition} from './IngredientAudition';
 import {AppliedRecipe,excerptLabel} from './AppliedRecipe';
-import './combine.css';
 type Reference={id:string;title:string;audio_url:string;origin?:string;target_duration_seconds?:number};
 type Layer={id:string;name:string;audio_url:string;residual:boolean;silent?:boolean;suggested:boolean;suggestion_reason?:string;visible?:boolean;usable?:boolean;status?:string;quality?:{accepted:boolean}};
 function readDraft(key:string){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}}

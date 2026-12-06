@@ -32,19 +32,44 @@ test('failed batch stays empty and previous batch keeps its requested count on r
  await expect(page.getByRole('heading',{name:'Earlier jazz result'})).toBeVisible();
 });
 
-test('only the recorded transformed mix is available in the experiment',async({page})=>{
- await page.route('**/api/generate',r=>r.abort());
- await page.route('**/api/experiments/add-instrument',r=>r.fulfill({json:{
-  source_id:'jazz',source_url:'/api/sounds/jazz/audio',audio_url:'/api/experiments/add-instrument/audio',
-  kind:'transformed_mix',duration:15,settings:{prompt:'Soft felt piano',model:'stable-audio-3',strength:.35},
+test('Add Instrument requires consent and saves a separate mix with a mocked provider',async({page})=>{
+ const reference={id:'jazz',title:'Jazz source',description:'Jazz',tags:'Jazz',origin:'fixture',
+                  provenance:'Existing jazz',duration:15,peaks:[],audio_url:'/api/sounds/jazz/audio'};
+ let job:any, payload:any;
+ await page.addInitScript(()=>localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({
+  savedIds:['jazz'],annotations:{},selectedIds:[],generatedIds:[],prompt:'',count:2,
+ })));
+ await page.route('**/api/sounds',r=>r.fulfill({json:[reference]}));
+ await page.route('**/api/experiments/add-instrument',r=>r.fulfill({status:404,json:{}}));
+ await page.route('**/api/add-instrument',r=>{
+  payload=r.request().postDataJSON();
+  job={id:payload.id,status:'running'};
+  return r.fulfill({status:202,json:job});
+ });
+ await page.route('**/api/add-instrument/*',r=>r.fulfill({json:{
+  ...job,status:'ready',source_url:reference.audio_url,audio_url:'/example-preview.wav',
+  duration:15,settings:{prompt:'Piano and vibraphone',model:'stable-audio-3',strength:.35},
  }}));
- await page.goto('http://127.0.0.1:5173/?demo=1');
+ await page.route('**/api/add-instrument/*/save',r=>r.fulfill({json:{
+  ...reference,id:'new-mix',title:'Jazz source · piano, vibraphone',tags:'Transformed full mix',
+ }}));
+ await page.goto('http://127.0.0.1:5173/');
  await page.getByRole('button',{name:/Add Instrument/}).click();
- await page.getByRole('button',{name:'Review experiment'}).click();
+ await page.getByLabel('Source soundtrack').selectOption('jazz');
+ await page.getByRole('button',{name:'Piano',exact:true}).click();
+ await page.getByRole('button',{name:'Other',exact:true}).click();
+ await page.getByLabel('Other instruments, separated by commas').fill('vibraphone, flute');
+ const generate=page.getByRole('button',{name:'Generate transformed mix'});
+ await expect(generate).toBeDisabled();
+ await page.getByLabel('I approve the audio upload and one generation.').check();
+ await generate.click();
+ await expect(page.getByText('Generating your transformed mix…')).toBeVisible();
  await expect(page.getByRole('heading',{name:'Transformed full mix'})).toBeVisible();
- await expect(page.getByRole('button',{name:/accept|save to moodboard/i})).toHaveCount(0);
+ expect(payload).toMatchObject({source_id:'jazz',instruments:['Piano','vibraphone','flute'],role:'',
+  approve_upload_and_cost:true});
  await page.getByRole('button',{name:'Mute preview'}).click();
  await expect(page.getByRole('button',{name:'Unmute preview'})).toBeVisible();
- await page.getByRole('button',{name:'Discard preview'}).click();
- await expect(page.getByRole('heading',{name:'Transformed full mix'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Save separate mix to Moodboard'}).click();
+ await expect(page.getByRole('heading',{name:'Jazz source · piano, vibraphone'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Jazz source',exact:true})).toBeVisible();
 });

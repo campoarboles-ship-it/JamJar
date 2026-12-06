@@ -1,9 +1,9 @@
 import {useEffect,useState} from 'react';
 
-export type Preparation = {status:'idle'|'queued'|'running'|'completed'|'failed';stage?:'basic'|'additional';candidate?:string;detail?:string};
+export type Preparation = {status:'idle'|'queued'|'running'|'completed'|'failed'|'cancelled';stage?:'basic'|'additional';candidate?:string;detail?:string};
 export function preparationLabel(job:Preparation){
  if(job.stage==='additional')return job.candidate?`Looking for ${job.candidate}…`:'Looking for additional instruments…';
- const labels={idle:'Layers not prepared',queued:'Layers queued',running:'Preparing basic layers…',completed:'Layers ready',failed:'Layer preparation failed'};
+ const labels={idle:'Layers not prepared',queued:'Layers queued',running:'Preparing basic layers…',completed:'Layers ready',failed:'Layer preparation failed',cancelled:'Layer preparation cancelled'};
  return job.detail||labels[job.status];
 }
 
@@ -30,6 +30,9 @@ export function PreparationStatus({id,annotation}:{id:string;annotation:string})
   void refresh();const timer=setInterval(refresh,1800);
   return()=>{active=false;clearInterval(timer)};
  },[id]);
- return <p className="provenance"><span role="status">{preparationLabel(job)}</span>{(job.status==='failed'||job.status==='idle')&&
-  <> <button onClick={()=>void requestPreparation(id,annotation,true).then(setJob).catch(()=>setJob({status:'failed'}))}>{job.status==='failed'?'Retry layers':'Prepare layers'}</button></>}</p>;
+ return <p className="provenance"><span role="status">{preparationLabel(job)}</span>{(job.status==='failed'||job.status==='idle'||job.status==='cancelled')&&
+  <> <button onClick={()=>void requestPreparation(id,annotation,true).then(setJob).catch(()=>setJob({status:'failed'}))}>{job.status==='failed'?'Retry layers':'Prepare layers'}</button></>}
+  {job.status==='queued'&&<> <button onClick={()=>void fetch(`/api/references/${id}/preparation`,{method:'DELETE'}).then(async response=>{
+   if(response.ok)setJob(await response.json());
+  }).catch(()=>{})}>Cancel queued preparation</button></>}</p>;
 }

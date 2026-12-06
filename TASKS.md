@@ -1,5 +1,20 @@
 # JamJar — proposed implementation milestones
 
+## Application repair
+
+- [x] Verify and preserve the uploaded baseline. Run regressions with copied catalog data.
+- [x] Document the archived rejected saxophone searches and retain A/B audio comparisons.
+- [x] Verify shared Music Layers and Combine discovery, cache fencing and atomic residual changes.
+- [x] Benchmark resident SAM. Retain the fresh process because the repeated warm output changed.
+- [x] Verify palette, batch labels, extraction details and responsive layouts in Chrome.
+- [x] Implement the consent, request, preview, discard and separate-save paths for transformed mixes.
+- [ ] Confirm instrument identity and musical quality by listening to the archived separation and the generated accompaniment comparison.
+- [ ] Enable independent Add Instrument layers only after proving source preservation and musical fit. The text-only feasibility output differed in estimated tempo.
+- [ ] Confirm musical compatibility across coordinated batches and the existing rock/jazz combinations. No new batch was generated in this repair.
+
+See the [acceptance checklist and measured results](docs/evidence/jamjar-repair.md).
+
+
 ## Milestone 10
 
 One background Demucs and SAM discovery pipeline serves Music Layers and Combine. Generation batches persist independently. The approved Add Instrument pilot is available locally as a transformed mix for comparison. Live accompaniment isolation and listening acceptance remain open. See [Milestone 10 evidence](docs/evidence/milestone10.md).
