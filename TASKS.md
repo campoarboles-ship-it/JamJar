@@ -318,3 +318,12 @@ For every milestone, record in `docs/evidence/` once implementation begins:
 6. Remaining defects, limits, and explicit decisions before marking complete.
 
 No application tests or live generation success are claimed. Offline experiment checks are recorded separately above. Do not check off implementation work merely because its plan exists.
+
+## Add Instrument exact-source conditioning — 2026-12-06
+
+- [x] Wire the normal Add Instrument action to audio-to-audio with the exact original WAV/MP3 and source-derived guidance; retain request receipt and original/playback hashes.
+- [x] Keep transformed mixes comparison-only; evaluate extracted candidates using existing separation tools without changing SAM or its gates.
+- [x] Verify backend, voice/audio and browser regressions using local fixtures and mocked provider submission. See `docs/evidence/add-instrument-conditioned.md`.
+- [x] Run the single approved 8-credit call through the normal Add Instrument button using the exact original voice MP3. Provider succeeded with an 11-second transformed mix; piano isolation was negligible. No publication or retry.
+- [ ] Complete human listening; comparison files are in `data/add-instrument-conditioned-review/listen.html`.
+- [ ] Obtain a usable separate matched instrument before marking Add Instrument complete. Both cached real transformed mixes failed acceptance; neither was published.

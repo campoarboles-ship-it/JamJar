@@ -16,9 +16,11 @@ OUTPUT=PROJECT_ROOT/'data/add_instrument_pilot/jazz-soft-piano'
 ENDPOINT='https://api.stability.ai/v2beta/audio/stable-audio/audio-to-audio'
 
 class AudioPilot(Experiment):
-    def __init__(self, *args, source=SOURCE, **kwargs):
+    def __init__(self, *args, source=SOURCE, source_filename=None, source_mime="audio/wav", **kwargs):
         super().__init__(*args, **kwargs)
         self.source = source
+        self.source_filename = source_filename
+        self.source_mime = source_mime
 
     def submit(self,sound):
         item=self.report['sounds'][sound]
@@ -30,7 +32,7 @@ class AudioPilot(Experiment):
                 response=self.session.post(SUBMIT,files=fields,timeout=(10,60),allow_redirects=False)
             else:
                 with self.source.open('rb') as audio:
-                    response=self.session.post(ENDPOINT,files=dict(fields,audio=(self.source.name,audio,'audio/wav')),
+                    response=self.session.post(ENDPOINT,files=dict(fields,audio=(self.source_filename or self.source.name,audio,self.source_mime)),
                                                timeout=(10,60),allow_redirects=False)
         except requests.RequestException as error:
             self.event(sound,'submit',error=type(error).__name__,elapsed=time.monotonic()-started)

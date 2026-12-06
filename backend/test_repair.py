@@ -54,6 +54,7 @@ class RepairTests(unittest.TestCase):
             worker.close()
 
     def test_add_instrument_consent_idempotency_and_immutable_mix(self):
+        from backend.test_add_instrument_conditioned import candidate_fixture
         original = api.sound_path('jazz')
         checksum = digest(original)
         client = TestClient(api.app)
@@ -70,7 +71,8 @@ class RepairTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as temp, \
              patch.object(add,'STORE',Path(temp)), patch.object(api,'GENERATED',[]), \
-             patch.object(api,'_save_generated'), patch.object(add,'transform',side_effect=fake_transform) as generate:
+             patch.object(api,'_save_generated'), patch.object(add,'transform',side_effect=fake_transform) as generate, \
+             patch.object(add,'isolate',side_effect=candidate_fixture):
             request = dict(id=str(uuid.uuid4()), source_id='jazz', instruments=['Piano',' Trumpet '],
                            approve_upload_and_cost=False)
             path = '/api/add-instrument'

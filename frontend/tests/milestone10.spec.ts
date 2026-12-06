@@ -66,9 +66,9 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
  await page.route('**/api/add-instrument/*/accept',r=>r.fulfill({json:{layers:[]}}));
  await page.goto('/');
  await page.getByRole('button',{name:/Add Instrument/}).click();
- const source=page.getByLabel('Source soundtrack');
+ const source=page.getByLabel('Source soundtrack or voice note');
  const generate=page.getByRole('button',{name:'Generate instrument candidate'});
- const approve=page.getByLabel('I approve one text-only generation.');
+ const approve=page.getByLabel('I approve uploading this source audio and one audio-to-audio generation.');
  await source.selectOption('jazz');
  await expect(page.getByRole('button',{name:'Piano',exact:true})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'Other',exact:true}).click();
@@ -80,7 +80,7 @@ test('Add Instrument saves, recovers a failed second source, then discards a thi
  expect(payloads[0]).toMatchObject({source_id:'jazz',instruments:['Piano','vibraphone','flute'],role:'',
   approve_upload_and_cost:true});
  await expect(page.getByText('Transformed full mix',{exact:true})).toHaveCount(0);
- await page.getByRole('checkbox',{name:/I heard only/}).check();
+ await page.getByRole('checkbox',{name:/I heard the requested/}).check();
  await page.getByRole('button',{name:'Accept as experimental instrument layer'}).click();
  await expect(page.getByText('Experimental instrument layer saved.',{exact:false})).toBeVisible();
  await source.selectOption('electronic');

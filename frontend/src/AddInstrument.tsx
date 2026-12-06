@@ -2,14 +2,16 @@ import {useEffect,useRef,useState} from 'react';
 import {SharedAudition,type AuditionRender} from './SharedAudition';
 
 type Source={id:string;title:string;duration?:number;lineage?:{operation?:string}};
-type Preview={source_url:string;audio_url:string;duration:number;settings:{prompt:string;model:string;}};
+type Preview={source_url:string;audio_url:string;duration:number;settings:{prompt:string;model:string;strength?:number;duration?:number;}};
 type Timing={duration:number;onset_seconds:number|null;last_activity_seconds:number|null};
 type Alignment={source:Timing;candidate:Timing;suggested_offset:number|null;fit?:{minimum_candidate_end:number}};
-type Job=Partial<Preview>&{id:string;status:'queued'|'running'|'ready'|'failed'|'interrupted'|'discarded'|'saved';detail?:string;source_title?:string;voice_source?:boolean;instruments?:string[];kind?:string;candidate_check?:{block?:string}};
+type Job=Partial<Preview>&{id:string;status:'queued'|'running'|'ready'|'failed'|'interrupted'|'discarded'|'saved';detail?:string;source_title?:string;voice_source?:boolean;instruments?:string[];kind?:string;output_kind?:string;transformed_url?:string;candidate_url?:string;provider_mode?:string;source_audio_uploaded?:boolean;provider_request_id?:string;source_sha256?:string;source_id?:string;candidate_check?:{block?:string}};
 const instruments=[['🎹','Piano'],['🎸','Guitar'],['🎷','Saxophone'],['🎺','Trumpet'],
  ['🎻','Strings'],['🥁','Drums'],['♫','Bass'],['∿','Synthesizer']];
 const storageKey='jamjar.instrument-request';
 const formatOnset=(track:Timing)=>track.onset_seconds===null?'unclear':track.onset_seconds.toFixed(2)+' s';
+const supported=(job:Job)=>job.kind==='independent_candidate'||job.kind==='source_conditioned';
+const independent=(job:Job)=>job.kind==='independent_candidate'||job.output_kind==='instrument_candidate';
 const pending=(job:Job|null)=>job?.status==='queued'||job?.status==='running';
 const stopOther=(event:React.SyntheticEvent<HTMLAudioElement>)=>{
  document.querySelectorAll('audio').forEach(audio=>{if(audio!==event.currentTarget)audio.pause()});
@@ -76,7 +78,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
     }
     const next:Job=await checked(response);
     if(!live)return;
-    if(next.kind!=='independent_candidate'&&!pending(next)){
+    if(!supported(next)&&!pending(next)){
      clear();setNotice('This archived request remains in the library. Choose a source for a new instrument candidate.');
      return;
     }
@@ -90,14 +92,16 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   timer=window.setTimeout(ping,1200);
   return()=>{live=false;window.clearTimeout(timer)};
  },[requestId]);
- const previewId=job?.kind==='independent_candidate'&&job.audio_url?job.id:null;
+ const previewId=job&&supported(job)&&job.audio_url?job.id:null;
+ const canMix=!!job&&independent(job)&&!job.candidate_check?.block;
+ const conditioned=job?.kind==='source_conditioned';
  useEffect(()=>{
   setAlignment(null);setRendered(null);
-  if(!previewId)return;
+  if(!previewId||!canMix)return;
   let live=true;
   fetch('/api/add-instrument/'+previewId+'/alignment').then(checked).then(value=>{if(live)setAlignment(value)}).catch(()=>{});
   return()=>{live=false};
- },[previewId]);
+ },[previewId,canMix]);
  useEffect(()=>{
   if(!rendered){setRenderUrl('');return;}
   const url=URL.createObjectURL(rendered);setRenderUrl(url);
@@ -122,7 +126,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   setBusy(true);setError('');setNotice('');localStorage.setItem(storageKey,id);
   try{
    const response=await fetch('/api/add-instrument',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({id,source_id:source,instruments:requested,role,mode:'independent_candidate',approve_upload_and_cost:true})});
+    body:JSON.stringify({id,source_id:source,instruments:requested,role,mode:'source_conditioned',approve_upload_and_cost:true})});
    if(response.status>=400&&response.status<500){
     localStorage.removeItem(storageKey);
     await checked(response);
@@ -170,7 +174,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   <p className="intro">Choose a source, then explore a separate instrument part in sync with it.</p>
   {demoMode&&<p role="status">Instrument generation is available in the live workspace.</p>}
   {!previewId&&<form className="ingredient-form" onSubmit={submit}>
-   <div className="instrument-source"><label className="stacked-field">Source soundtrack<select value={source} onChange={e=>{
+   <div className="instrument-source"><label className="stacked-field">Source soundtrack or voice note<select value={source} onChange={e=>{
     selectionEdited.current=false;setSelected([]);setNames('');setOther(false);setSource(e.target.value);setConsent(false);
    }} disabled={demoMode||!!requestId||active}>
     <option value="">{sources.length?'Choose a Moodboard reference':'Save a soundtrack to Moodboard first'}</option>
@@ -186,8 +190,8 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
     <button type="button" className="instrument-tile" aria-pressed={other} onClick={()=>{selectionEdited.current=true;setOther(v=>!v);setConsent(false)}}><span aria-hidden="true">＋</span>Other</button></div>
     {other&&<label className="stacked-field">Other instruments, separated by commas<input value={names} maxLength={350} onChange={e=>{setNames(e.target.value);setConsent(false)}} placeholder="Muted horn, vibraphone"/></label>}
     <label className="stacked-field">Role (optional)<input value={role} maxLength={300} onChange={e=>{setRole(e.target.value);setConsent(false)}} placeholder="Soft accompaniment with space for the melody"/></label>
-    <p>JamJar measures timing locally and sends a text prompt. Your source audio stays on this device. Up to 8 credits.</p>
-    <label className="upload-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I approve one text-only generation.</label>
+    <p>JamJar sends this exact original audio file and your instrument direction to Stability AI. The result may be a transformed full mix; only an extracted, reviewed instrument can be added. Up to 8 credits ($0.08).</p>
+    <label className="upload-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I approve uploading this source audio and one audio-to-audio generation.</label>
    </fieldset>
    <button disabled={!savedSource||!requested.length||requested.length>8||!consent||!!requestId||demoMode||active}>Generate instrument candidate</button>
   </form>}
@@ -195,35 +199,38 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   {error&&<p className="status-panel" role="alert">{error}</p>}
   {(job?.detail||notice)&&<p className="status-panel" role="status">{job?.detail||notice}</p>}
   {requestId&&!checking&&!active&&<button type="button" className="secondary" onClick={clear}>Start another request</button>}
-  {job?.kind==='independent_candidate'&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
-   <div className="candidate-header"><h2>Experimental instrument candidate</h2><span>{job.status==='saved'?'Saved to Music Layers':partial?'Partial accompaniment':'Ready to audition'}</span></div>
-   <p>Play both parts to judge fit and listen for bleed.</p>
+  {job&&supported(job)&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
+   <div className="candidate-header"><h2>{independent(job)?'Experimental instrument candidate':'Transformed full mix · comparison only'}</h2><span>{job.status==='saved'?'Saved to Music Layers':partial?'Partial accompaniment':independent(job)?'Ready to audition':'Not an isolated instrument'}</span></div>
+   <p>{independent(job)?'Audition each part, then both together. Check the requested instrument, source bleed, phrase changes and the ending.':'Switch between the source and provider result to compare. This full mix cannot be overlaid or added as an instrument.'}</p>
    {job.candidate_check?.block&&<p role="status">{job.candidate_check.block}</p>}
    <p className="audition-source-name">{job.source_title} · {(job.instruments||[]).join(', ')}</p>
-   <SharedAudition key={job.id} mixable={!job.candidate_check?.block} offset={offset} onOffset={updateOffset} render={renderAudition} tracks={[
+   <SharedAudition key={job.id} mixable={canMix} offset={offset} onOffset={updateOffset} render={renderAudition} tracks={[
     {id:'source',label:job.voice_source?'Source voice note':'Source soundtrack',audio_url:job.source_url,duration:alignment?.source.duration},
-    {id:'candidate',label:'Instrument candidate',audio_url:job.audio_url,duration:alignment?.candidate.duration||job.duration},
+    {id:'candidate',label:independent(job)?'Instrument candidate':'Transformed full mix',audio_url:job.audio_url,duration:alignment?.candidate.duration||job.duration},
+    ...(!independent(job)&&job.candidate_url?[{id:'rejected',label:'Rejected extraction · comparison only',audio_url:job.candidate_url}]:[]),
    ]}/>
    {alignment&&<div className="audition-timing-note">
     <p>First sustained activity: source {formatOnset(alignment.source)} · candidate {formatOnset(alignment.candidate)}. Check that the phrases and ending fit.</p>
     {alignment.source.last_activity_seconds!==null&&alignment.candidate.last_activity_seconds!==null&&Math.abs(alignment.source.last_activity_seconds-alignment.candidate.last_activity_seconds)>1&&<p>Last sustained activity: source {alignment.source.last_activity_seconds.toFixed(2)} s · candidate {alignment.candidate.last_activity_seconds.toFixed(2)} s.</p>}
-    {partial&&endingGap!==null&&<p role="status">The candidate falls quiet {endingGap.toFixed(2)} seconds before the source ending. Save it as a partial layer if this section works for you.</p>}
+    {partial&&endingGap!==null&&<p role="status">The candidate falls quiet {endingGap.toFixed(2)} seconds before the source ending. {conditioned?'It cannot be accepted as a matched instrument.':'Save it as a partial layer if this section works for you.'}</p>}
     {alignment.suggested_offset!==null&&<button type="button" className="secondary" onClick={()=>updateOffset(alignment.suggested_offset!)}>
      Try onset offset {alignment.suggested_offset>0?'+':''}{alignment.suggested_offset.toFixed(2)} s
     </button>}
    </div>}
    {renderUrl&&<label className="stacked-field">Rendered audition snapshot<audio controls src={renderUrl} onPlay={stopOther}/></label>}
-   <details><summary>Source guidance and prompt</summary><p>{job.settings?.prompt}</p></details>
+   <details><summary>Source guidance and prompt</summary><p>{job.settings?.prompt}</p>{conditioned&&<p>Source: {job.source_id} · SHA-256: {job.source_sha256}<br/>Provider duration: {job.settings?.duration} s · Strength: {job.settings?.strength}. Excess extracted tail is cropped to the source timeline; short results are rejected.</p>}</details>
+   {job.transformed_url&&independent(job)&&<details><summary>Provider full mix · comparison only</summary><audio controls src={job.transformed_url} onPlay={stopOther}/></details>}
+   {conditioned&&<p>Request mode: {job.provider_mode} · Source upload: {job.source_audio_uploaded?'accepted by provider':'not confirmed'} · Provider ID: {job.provider_request_id||'not returned'}</p>}
    {job.status==='ready'&&<>
-    <label><input type="checkbox" disabled={!!job.candidate_check?.block} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> {partial?'I listened and want to keep this shorter section as a partial layer.':'I heard only the requested contribution and checked that it fits with the source.'}</label>
+    <label><input type="checkbox" disabled={!canMix||(conditioned&&!!partial)} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> {partial?'I listened and want to keep this shorter section as a partial layer.':'I heard the requested instrument, no substantial source duplication, matching attacks and phrase changes, and full ending coverage; Play, Unmask and seek stayed synchronized.'}</label>
     <div className="preview-actions">
-     <button type="button" disabled={busy||!confirmed||!!job.candidate_check?.block} onClick={()=>void accept()}>{partial?'Save as partial layer':'Accept as experimental instrument layer'}</button>
+     <button type="button" disabled={busy||!confirmed||!canMix||(conditioned&&!!partial)} onClick={()=>void accept()}>{partial?'Save as partial layer':'Accept as experimental instrument layer'}</button>
      <button type="button" disabled={busy} className="secondary" onClick={()=>void discard()}>Discard preview</button>
     </div>
    </>}
   </article>}
-  {history.some(item=>item.kind==='independent_candidate')&&<details className="combination-preview"><summary>Request history</summary>
-   <ul>{history.filter(item=>item.kind==='independent_candidate').map(item=><li key={item.id}><button type="button" className="secondary" disabled={active||checking||item.id===requestId} onClick={()=>open(item)}>
+  {history.some(supported)&&<details className="combination-preview"><summary>Request history</summary>
+   <ul>{history.filter(supported).map(item=><li key={item.id}><button type="button" className="secondary" disabled={active||checking||item.id===requestId} onClick={()=>open(item)}>
     {(item.instruments||[]).join(', ')} · {item.source_title||'Soundtrack'} · {item.status}
    </button></li>)}</ul>
   </details>}

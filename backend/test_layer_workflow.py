@@ -99,6 +99,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_independent_candidate_can_be_reviewed_and_undone(self):
         import backend.add_instrument as add
+        from backend.test_add_instrument_conditioned import candidate_fixture
         original=api.sound_path('jazz')
         checksum=add.digest(original)
         def provider(source,folder,job):
@@ -107,12 +108,12 @@ class WorkflowTests(unittest.TestCase):
             return dict(audio_sha256=add.digest(audio),duration=15)
         with tempfile.TemporaryDirectory(dir=api.DATA_DIR) as directory:
             root=Path(directory)
-            with patch.object(add,'STORE',root/'jobs'),patch.object(add,'transform',side_effect=provider),patch('backend.layers.STORE',root/'layers'):
+            with patch.object(add,'STORE',root/'jobs'),patch.object(add,'transform',side_effect=provider),patch.object(add,'isolate',side_effect=candidate_fixture),patch('backend.layers.STORE',root/'layers'):
                 client=TestClient(api.app)
                 for i,name in enumerate(('Violin','Celesta')):
                     id=str(uuid.uuid4())
                     accepted=client.post('/api/add-instrument',json=dict(id=id,source_id='jazz',instruments=[name],
-                         mode='independent_candidate',approve_upload_and_cost=True))
+                         mode='source_conditioned',approve_upload_and_cost=True))
                     self.assertEqual(accepted.status_code,202,accepted.text)
                     add.POOL.submit(lambda: None).result(timeout=10)
                     job=client.get(f'/api/add-instrument/{id}').json()
