@@ -77,7 +77,7 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
   <p>{recipe.components.length} layers from {contributors.length} references · {adaptationLabels[mode]} · {target} s target · {settings.extend_loop?'Repeat selected region':'Play one pass'}{recipe.components.some((p:any)=>p.desync)?' · Desync enabled':''}</p>
  </section>
  <label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Show all layers</label>
- <p>Play starts a fresh audition. Unmask brings another layer in at the current position. Audition volume and solo apply only while listening.</p>
+ <p>Play starts a fresh audition. Unmask adds a layer at the current position. Compare each estimated stem with the original before mixing.</p>
  <div className="layer-transport">
   <button type="button" disabled={!audition.playing} onClick={audition.pause}>Pause audition</button>
   <button type="button" className="secondary" disabled={!audition.duration} onClick={()=>audition.seek(0)}>Restart audition</button>
@@ -87,10 +87,10 @@ export function Combine({sources,annotations,onSave,projectDuration}:{sources:Re
  {audition.error&&<p role="alert">{audition.error}</p>}
  <details><summary>Advanced alignment</summary><p>BPM describes beat speed, not groove. Key corrections express your judgment; they cannot repair conflicting melodies. Preserve original pitch disables automatic transposition.</p><label><input type="checkbox" checked={!!settings.preserve_pitch} onChange={e=>setSettings((o:any)=>({...o,preserve_pitch:e.target.checked}))}/> Preserve original pitch</label>{sources.map(s=><label key={s.id}>{s.title} · {s.id.slice(-6)} — key correction<select aria-label={`Key ${s.id}`} value={settings.keys?.[s.id]?`${settings.keys[s.id].tonic}:${settings.keys[s.id].mode}`:''} onChange={e=>setSettings((o:any)=>{const keys={...(o.keys||{})};if(!e.target.value)delete keys[s.id];else{const [tonic,mode]=e.target.value.split(':');keys[s.id]={tonic:+tonic,mode}}return {...o,keys}})}><option value="">Use uncertain estimate</option>{['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'].flatMap((key,i)=>['major','minor'].map(mode=><option key={`${i}:${mode}`} value={`${i}:${mode}`}>{key} {mode}</option>))}</select></label>)}</details>
  <div className="combine-sources">{sources.map(s=><article key={s.id} className="combine-source"><h2>{s.title} · {s.id.slice(-6)}</h2><audio aria-label={`Original ${s.title}`} controls src={s.audio_url} onPlay={play}/><p>{annotations[s.id]||'No annotation yet. Choose the parts you want to keep.'}</p>
- {(jobs[s.id]?.status!=='completed')&&<p role="status">{preparationLabel(jobs[s.id]||{status:"queued"})}</p>}
+ {(jobs[s.id]?.status!=='completed')&&<p className="status-panel" role="status">{preparationLabel(jobs[s.id]||{status:"queued"})}</p>}
  {jobs[s.id]?.status==='failed'&&<button type="button" className="secondary" onClick={()=>void requestPreparation(s.id,annotations[s.id]||'',true).then(job=>{setJobs(old=>({...old,[s.id]:job}));setRefresh(n=>n+1)}).catch(()=>setError('Could not retry layer preparation.'))}>Retry layers</button>}
- {estimates[s.id]&&<p>Estimated {estimates[s.id].bpm.toFixed(1)} BPM · {estimates[s.id].key_label} · {estimates[s.id].key_confidence>=.7?'tentative':'low confidence'}. These estimates do not establish compatibility.</p>}
- {(diagnostics[s.id]||[]).map(d=><p key={d}>{d}</p>)}<p>Estimated stems may contain bleed. Compare each ingredient with the original.</p>
+ {estimates[s.id]&&<p>Estimated {estimates[s.id].bpm.toFixed(1)} BPM · {estimates[s.id].key_label} · {estimates[s.id].key_confidence>=.7?'tentative':'low confidence'}.</p>}
+ {(diagnostics[s.id]||[]).map(d=><p key={d}>{d}</p>)}
  <div className="ingredient-list">{(layers[s.id]||[]).filter(l=>all||l.visible!==false||(selected[s.id]||[]).includes(l.id)).map(l=>{
   const id=layerKey(s.id,l.id), label=`${l.name} ${s.id.slice(-6)}`, controls=audition.mix[id];
   const selectedHere=(selected[s.id]||[]).includes(l.id);

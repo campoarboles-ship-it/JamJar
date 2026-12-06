@@ -1,6 +1,6 @@
 # JamJar
 
-The repair adds shared layer search details, separate auditions for overlapping extractions, and a real Add Instrument request that saves a transformed full mix as a separate Moodboard reference. Add Instrument requires explicit upload and credit consent. It does not create an independent accompaniment layer. See the [repair checklist and listening comparisons](docs/evidence/jamjar-repair.md).
+Music Layers and Combine share validated Demucs/SAM results. The resident SAM worker uses a fixed per-request MLX key and releases the model after 90 seconds of inactivity. Add Instrument keeps a request history and saves audio-conditioned previews as separate transformed mixes. Each live request requires upload and credit consent. See the [completion evidence and listening comparisons](docs/evidence/jamjar-completion.md).
 
 Milestone 8 prepares layers locally when a reference is saved. In Combine, Play starts a shared audition and Unmask adds another layer at its current position. Layer timing provides independent offsets. Advanced alignment can repeat a chosen region to 15 seconds. See [listening results and controls](docs/evidence/milestone8.md).
 

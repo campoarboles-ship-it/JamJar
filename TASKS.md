@@ -1,5 +1,18 @@
 # JamJar — proposed implementation milestones
 
+## Application completion
+
+- [x] Verify the pre-milestone branch and preserve the live library while testing isolated copies.
+- [x] Publish and play a real SAM saxophone layer with a matched replacement residual. Preserve specific rejected searches and their audio.
+- [x] Measure cold and warm SAM. Use a resident process with explicit per-request noise and a versioned cache.
+- [x] Check form contrast and first-frame draft state in desktop and mobile Chrome. The reported intermittent transition remains unreproduced.
+- [x] Verify two live Add Instrument requests and separate preview save/discard. Verify failure and retry with a mock provider.
+- [x] Verify batch-scoped progressive responses, shared catalog and existing recipe and duration behaviour.
+- [ ] Listen to the known fixture, failed Jazz extraction and two generated mixes to assess subjective musical fit.
+- [ ] Establish a viable, synchronized independent accompaniment before enabling layer overlays.
+
+See the [completion acceptance checklist](docs/evidence/jamjar-completion.md).
+
 ## Application repair
 
 - [x] Verify and preserve the uploaded baseline. Run regressions with copied catalog data.

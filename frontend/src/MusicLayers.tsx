@@ -4,7 +4,7 @@ import {preparationLabel,requestPreparation} from './preparation';
 import {AppliedRecipe} from './AppliedRecipe';
 type Layer={id:string;name:string;audio_url:string;peaks:number[];silent:boolean;custom:boolean;residual:boolean;audition?:boolean;visible?:boolean;usable?:boolean;status?:string};
 type Attempt={instrument:string;status:string;run?:string;input_asset?:string;input_url?:string;source_label?:string;
- cached?:boolean;reason?:string;quality?:{reason:string}};
+ cached?:boolean;reason?:string;quality?:{reason:string};model?:string};
 type Result={layers:Layer[];revision?:string;analysis?:{attempts:Attempt[];manual_attempts?:Attempt[]};extraction?:Attempt;cached?:boolean};
 export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;description:string;lineage?:any};annotation:string}){
  const [layers,setLayers]=useState<Layer[]>([]),[controls,setControls]=useState<Record<string,Controls>>(()=>{try{return JSON.parse(localStorage.getItem('jamjar.layers.'+sound.id)||'{}')}catch{return {}}});
@@ -74,7 +74,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
   }catch(error){if(mounted.current)setError(error instanceof Error&&error.message?error.message:"JamJar couldn't process this sound. Your original is safe.")}
   finally{if(mounted.current)setBusy('')}
  }
- const outcomes=attempts.filter(a=>a.status==='rejected'||a.status==='failed'||a.status==='audition');
+ const outcomes=attempts.filter(a=>a.status!=='running');
  const last=outcomes.at(-1);
  const inputUrl=(attempt:Attempt)=>{
   if(attempt.input_url)return attempt.input_url;
@@ -82,7 +82,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
   return tail?.length===2?`/api/references/${sound.id}/layers/${tail.join('/')}`:undefined;
  };
  return <section className="layers-workspace"><div className="eyebrow">MUSIC LAYERS</div><h1>{sound.title}</h1><p className="intro">{sound.description}</p><p>{annotation}</p><label>Original sound<audio controls src={`/api/sounds/${sound.id}/audio`} onPlay={()=>{engine.current?.pause();setPlaying(false)}}/></label>
- {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error} <button disabled={!!busy} onClick={()=>setRetry(v=>v+1)}>Retry analysis</button></p>}
+ {busy&&<p className="status-panel" role="status">{busy}</p>}{error&&<p className="status-panel" role="alert">{error} <button disabled={!!busy} onClick={()=>setRetry(v=>v+1)}>Retry analysis</button></p>}
  <p>Instrument names are extraction estimates, not confirmed detections. Listen for bleed before keeping a layer.</p>
  {sound.lineage?.components&&<AppliedRecipe result={sound.lineage} label="Recorded combination recipe"/>}
  {notice&&<p role="status">{notice}</p>}
@@ -94,11 +94,11 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
  <option value="residual">Background / Other</option><option value="original">Original mix (audition)</option>
  {layers.filter(l=>l.usable&&!l.custom&&!l.residual).map(l=><option key={l.id} value={'stem:'+l.id}>{l.name} (audition)</option>)}
  </select></label><input aria-label="Instrument description" placeholder="Saxophone, ambient synthesizer…" value={prompt} maxLength={200} onChange={e=>setPrompt(e.target.value)}/><button disabled={!!busy||!prompt.trim()}>Extract instrument</button></div></form>
- {last&&<div className="extraction-outcome"><p role="status">{last.status==='rejected'?`We couldn’t isolate ${last.instrument} cleanly.`:last.status==='failed'?`The ${last.instrument} search could not finish.`: `Audition ${last.instrument} separately.`}</p>
+ {last&&<div className="extraction-outcome"><p role="status">{last.status==='rejected'?`We couldn’t isolate ${last.instrument} cleanly.`:last.status==='failed'?`The ${last.instrument} search could not finish.`:last.status==='accepted'?`A ${last.instrument} layer is ready to audition.`:`Audition ${last.instrument} separately.`}</p>
  <details><summary>Search details and audio</summary>
  {outcomes.map((attempt,index)=><div className="attempt-review" key={`${attempt.run||attempt.instrument}-${index}`}>
  <strong>{attempt.instrument} · {attempt.source_label||'Background / Other'}</strong>
- <p>{attempt.cached?'Cached result':'Recorded search'} · {attempt.quality?.reason||attempt.reason||attempt.status}</p>
+ <p>{attempt.cached===true?'Cached result':attempt.cached===false?'Fresh search':'Recorded search'}{attempt.model&&` · SAM ${attempt.model}`} · {attempt.quality?.reason||attempt.reason||attempt.status}</p>
  {inputUrl(attempt)&&<label>Search input<audio controls preload="none" src={inputUrl(attempt)}/></label>}
  {attempt.run&&<><label>Estimated target<audio controls preload="none" src={`/api/references/${sound.id}/layers/${attempt.run}/target.wav`}/></label>
  <label>Remaining audio<audio controls preload="none" src={`/api/references/${sound.id}/layers/${attempt.run}/residual.wav`}/></label></>}

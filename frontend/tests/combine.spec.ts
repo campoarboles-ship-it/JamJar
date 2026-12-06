@@ -11,7 +11,7 @@ test('select ingredients, preview, save, reload and open reusable layers',async(
  });
  test.setTimeout(120000);
  await page.route('**/api/generate',r=>r.abort());
- await page.goto('http://127.0.0.1:5173/?demo=1');
+ await page.goto('/?demo=1');
  await expect(page.getByLabel('Your creative brief')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('jamjar.moodboard.v1'))).not.toBeNull();
  await page.evaluate(()=>localStorage.setItem('jamjar.moodboard.v1',JSON.stringify({savedIds:['generated_f26ab518ef63','generated_4858e3ff2833'],selectedIds:['generated_f26ab518ef63','generated_4858e3ff2833'],annotations:{generated_f26ab518ef63:'I love the guitar',generated_4858e3ff2833:'Keep the drums'},count:2})));
