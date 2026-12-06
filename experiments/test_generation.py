@@ -230,7 +230,7 @@ class Experiment:
             raise ExperimentError(f"WAV retained but decode/probe validation failed ({type(exc).__name__}).") from None
         duration = float(item["audio_metadata"]["format"]["duration"])
         item["duration_matches_request"] = abs(duration - float(item["parameters"]["duration"])) <= 0.5
-        if not item["duration_matches_request"]:
+        if not item["duration_matches_request"] and not item.get("retain_duration_deviation"):
             raise ExperimentError("WAV decodes, but duration differs from request by more than 0.5 seconds.")
         item["wav_write_validation_seconds"] = round(time.monotonic()-validation_started,3)
 
@@ -271,10 +271,10 @@ def generate_audio_file(prompt, duration, target_path, timeout=600):
     target = Path(target_path).resolve()
     report_path = target.with_suffix(".report.json")
     params = {"model": "stable-audio-3", "prompt": str(prompt),
-              "duration": int(duration), "output_format": "wav", "steps": 8, "cfg_scale": 1}
+              "duration": duration, "output_format": "wav", "steps": 8, "cfg_scale": 1}
     report = {"experiment": "JamJar Stable Audio 3 generation", "created_at": now(),
               "simulated": False, "sounds": {"custom": {
-                  "parameters": params, "target_path": str(target),
+                  "parameters": params, "target_path": str(target), "retain_duration_deviation": True,
                   "parent_sound_ids": [], "status": "not_submitted", "events": []}}}
     experiment = Experiment(key, report_path, report, timeout)
     try:

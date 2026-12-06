@@ -147,6 +147,7 @@ def _public_sound(row: dict) -> dict:
         "audio_url": f"/api/sounds/{row['id']}/audio", "provenance": row["provenance"],
         "fixture": bool(row.get("fixture", False)), "prompt": row.get("prompt"),
         "lineage": row.get("lineage"),
+        "duration_deviation_seconds": round(duration-row["target_duration_seconds"],4) if row.get("generation") and row.get("target_duration_seconds") else None,
         "origin": origin,
         "batch_id": row.get("batch_id"),
         "target_duration_seconds": (lineage.get("render") or {}).get("duration_target") if origin == "mixed" else row.get("target_duration_seconds"),
@@ -201,8 +202,8 @@ def instrument_preview_audio():
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
-    count: int = 2
-    duration: int = Field(default=15, ge=12, le=15)
+    count: int = Field(default=2,strict=True,ge=1,le=20)
+    duration: float = Field(default=15,strict=True,ge=1,le=380,multiple_of=.001)
     batch_id: uuid.UUID|None=None
 
 
@@ -211,8 +212,6 @@ def generate(request: GenerateRequest):
     prompt = request.prompt.strip()
     if not prompt:
         raise HTTPException(422, "Describe the sound you want to explore")
-    if request.count not in (2,5,10,20):
-        raise HTTPException(400, "Choose 2, 5, 10 or 20 references")
 
     batch_id=request.batch_id or uuid.uuid4()
     path=batch_path(batch_id)
@@ -293,4 +292,6 @@ def register_combination(item):
 app.include_router(combination_router(_row, _public_sound, register_combination,layer_service))
 
 from backend.add_instrument import router as add_instrument_router
-app.include_router(add_instrument_router(_row, _public_sound, register_combination, metadata))
+app.include_router(add_instrument_router(_row, _public_sound, register_combination, metadata, layer_service))
+from backend.voice import router as voice_router
+app.include_router(voice_router(_row,_public_sound,register_combination,metadata,layer_service))

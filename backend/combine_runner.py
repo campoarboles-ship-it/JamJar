@@ -109,9 +109,13 @@ def run(job, folder):
     common=min(map(len,signals))-region_start
     target_seconds=recipe.get('target_duration_seconds') or 15
     target=round(target_seconds*sr)
-    requested=round((recipe.get('region_seconds') or target_seconds)*sr)
+    explicit_region=recipe.get('region_seconds')
+    requested=round((explicit_region or target_seconds)*sr)
+    if recipe.get('extend_loop') and explicit_region is None and common<target:
+        # Leave neighboring samples for the wrap without changing the requested render duration.
+        requested=common-(round(.025*sr) if region_start<round(.025*sr) else 0)
     length=min(common,requested,target)
-    if length<sr*3: raise ValueError('Not enough common audio after alignment')
+    if length<sr*.25: raise ValueError('Not enough common audio after alignment')
     loops=0;crossfade=0;region_length=length;join_side=None
     region_end=region_start+length
     regions=[x[region_start:region_end].copy() for x in signals]
