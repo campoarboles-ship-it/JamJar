@@ -1,14 +1,16 @@
 import {useEffect,useRef,useState} from 'react';
 import {Controls,LayerPlayer} from './LayerPlayer';
 import {preparationLabel,requestPreparation} from './preparation';
+import {LayerReview} from './LayerReview';
 import {AppliedRecipe} from './AppliedRecipe';
-type Layer={id:string;name:string;audio_url:string;peaks:number[];silent:boolean;custom:boolean;residual:boolean;audition?:boolean;visible?:boolean;usable?:boolean;status?:string};
+type Layer={id:string;name:string;audio_url:string;peaks:number[];silent:boolean;custom:boolean;residual:boolean;audition?:boolean;visible?:boolean;usable?:boolean;status?:string;review_id?:string;manual_review?:{kind:string;provider_request?:string}};
 type Attempt={instrument:string;status:string;run?:string;input_asset?:string;input_url?:string;source_label?:string;
  cached?:boolean;reason?:string;quality?:{reason:string};model?:string};
 type Result={layers:Layer[];revision?:string;analysis?:{attempts:Attempt[];manual_attempts?:Attempt[]};extraction?:Attempt;cached?:boolean};
 export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;description:string;lineage?:any};annotation:string}){
  const [layers,setLayers]=useState<Layer[]>([]),[controls,setControls]=useState<Record<string,Controls>>(()=>{try{return JSON.parse(localStorage.getItem('jamjar.layers.'+sound.id)||'{}')}catch{return {}}});
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[prompt,setPrompt]=useState(''),[all,setAll]=useState(false),[time,setTime]=useState(0),[playing,setPlaying]=useState(false);
+ const [reviewRun,setReviewRun]=useState('');
  const [attempts,setAttempts]=useState<Attempt[]>([]);
  const [inputSource,setInputSource]=useState('residual'),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
  const engine=useRef<LayerPlayer|null>(null),mounted=useRef(true);
@@ -28,6 +30,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
     document.querySelectorAll('audio').forEach(audio=>{if(audio!==event.target)audio.pause()});
    };
    document.addEventListener('play',stopForPreview,true);
+   document.addEventListener('jamjar:audition',stopForPreview);
    const analyze=async()=>{
     setBusy('Finding the layers in your sound…');setError('');
     try{
@@ -50,7 +53,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
    const timer=setInterval(()=>{const p=engine.current;if(p){setTime(p.position());if(p.playing&&p.position()>=p.duration){p.pause();setPlaying(false)}
     if(!p.playing&&deferred.current){const next=deferred.current;deferred.current=null;void install(next).catch(()=>setError('A new layer could not be loaded. Retry analysis.'))}
    }},100);
-   return()=>{live=false;mounted.current=false;clearInterval(timer);document.removeEventListener('play',stopForPreview,true);engine.current?.close()};
+   return()=>{live=false;mounted.current=false;clearInterval(timer);document.removeEventListener('play',stopForPreview,true);document.removeEventListener('jamjar:audition',stopForPreview);engine.current?.close()};
  },[sound.id,retry]);
  useEffect(()=>{engine.current?.update(controls);try{localStorage.setItem('jamjar.layers.'+sound.id,JSON.stringify(controls))}catch{}},[controls,sound.id]);
  const change=(id:string,patch:Partial<Controls>)=>setControls(c=>({...c,[id]:{...c[id],...patch}}));
@@ -74,6 +77,16 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
   }catch(error){if(mounted.current)setError(error instanceof Error&&error.message?error.message:"JamJar couldn't process this sound. Your original is safe.")}
   finally{if(mounted.current)setBusy('')}
  }
+ async function undoInstrument(id:string){
+  setBusy('Removing the added instrument…');setError('');
+  try{
+   const response=await fetch(`/api/references/${sound.id}/layer-review/${id}`,{method:'DELETE'});
+   const value=await response.json();
+   if(!response.ok)throw Error(value.detail);
+   await install(value);
+  }catch(e){setError((e as Error).message)}
+  finally{setBusy('')}
+ }
  const outcomes=attempts.filter(a=>a.status!=='running');
  const last=outcomes.at(-1);
  const inputUrl=(attempt:Attempt)=>{
@@ -88,7 +101,7 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
  {notice&&<p role="status">{notice}</p>}
  {!!layers.length&&<><div className="layer-transport"><button onClick={async()=>{try{if(engine.current!.playing){engine.current!.pause();setPlaying(false)}else{document.querySelectorAll('audio').forEach(a=>a.pause());await engine.current!.play(controls);setPlaying(true)}}catch{setError('Could not start layer playback.')}}}>{playing?'Pause layers':'Play layers'}</button><input aria-label="Layer playback position" type="range" min="0" max={engine.current?.duration||15} step=".05" value={time} onChange={e=>{void engine.current?.seek(+e.target.value,controls);setTime(+e.target.value)}}/><span>{time.toFixed(1)}s</span><button onClick={()=>setControls(Object.fromEntries(layers.filter(l=>l.audio_url&&l.status!=='rejected'&&!l.audition).map(l=>[l.id,defaults(l)])))}>Reset mix</button></div>
  <label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Show all layers (including quiet stems)</label>
- {layers.filter(l=>all||l.visible!==false).map(l=>{const c=controls[l.id];if(!c||l.status==='rejected')return <article key={l.id} className="layer-row"><strong>{l.name} · {l.status}</strong>{l.audio_url&&<audio controls preload="none" src={l.audio_url}/>}</article>;return <article className="layer-row" key={l.id}><strong>♫ {l.name} <small>{l.status}</small></strong><div className="wave" aria-hidden="true">{l.peaks.map((v,i)=><i key={i} style={{height:Math.max(3,v*35)}}/>)}</div><input aria-label={`${l.name} volume`} type="range" min="0" max="1.5" step=".01" value={c.volume} disabled={c.removed} onChange={e=>change(l.id,{volume:+e.target.value})}/><button aria-pressed={c.mute} onClick={()=>change(l.id,{mute:!c.mute})}>Mute {l.name}</button><button aria-pressed={c.solo} onClick={()=>change(l.id,{solo:!c.solo,mute:false})}>Solo {l.name}</button><button onClick={()=>change(l.id,{removed:!c.removed})}>{c.removed?'Restore':'Remove'} {l.name}</button></article>})}</>}
+ {layers.filter(l=>all||l.visible!==false).map(l=>{const c=controls[l.id];if(!c||l.status==='rejected')return <article key={l.id} className="layer-row"><strong>{l.name} · {l.status}</strong>{l.audio_url&&<audio controls preload="none" src={l.audio_url}/>}</article>;return <article className="layer-row" key={l.id}><strong>♫ {l.name} <small>{l.manual_review?'Experimental · may contain bleed':l.status}</small></strong><div className="wave" aria-hidden="true">{l.peaks.map((v,i)=><i key={i} style={{height:Math.max(3,v*35)}}/>)}</div><input aria-label={`${l.name} volume`} type="range" min="0" max="1.5" step=".01" value={c.volume} disabled={c.removed} onChange={e=>change(l.id,{volume:+e.target.value})}/><button aria-pressed={c.mute} onClick={()=>change(l.id,{mute:!c.mute})}>Mute {l.name}</button><button aria-pressed={c.solo} onClick={()=>change(l.id,{solo:!c.solo,mute:false})}>Solo {l.name}</button><button onClick={()=>change(l.id,{removed:!c.removed})}>{c.removed?'Restore':'Remove'} {l.name}</button>{l.manual_review?.provider_request&&l.review_id&&<button disabled={!!busy} onClick={()=>void undoInstrument(l.review_id!)}>Undo added instrument</button>}</article>})}</>}
  <form onSubmit={e=>{e.preventDefault();void extract()}}><h2>Find another instrument</h2><p>Start with Background / Other. Searches of the original or a dedicated layer are available as separate auditions.</p>
  <div className="search-fields"><label>Search in <select aria-label="Search in" value={inputSource} onChange={e=>setInputSource(e.target.value)}>
  <option value="residual">Background / Other</option><option value="original">Original mix (audition)</option>
@@ -102,6 +115,8 @@ export function MusicLayers({sound,annotation}:{sound:{id:string;title:string;de
  {inputUrl(attempt)&&<label>Search input<audio controls preload="none" src={inputUrl(attempt)}/></label>}
  {attempt.run&&<><label>Estimated target<audio controls preload="none" src={`/api/references/${sound.id}/layers/${attempt.run}/target.wav`}/></label>
  <label>Remaining audio<audio controls preload="none" src={`/api/references/${sound.id}/layers/${attempt.run}/residual.wav`}/></label></>}
+ {attempt.run&&<button type="button" onClick={()=>setReviewRun(reviewRun===attempt.run?'':attempt.run!)}>Review as layer</button>}
+ {attempt.run&&reviewRun===attempt.run&&<LayerReview key={attempt.run} soundId={sound.id} run={attempt.run} instrument={attempt.instrument} onUpdate={install}/>}
  {attempt.source_label!=='Original mix'&&<button type="button" onClick={()=>{setInputSource('original');setPrompt(attempt.instrument)}}>Search original for {attempt.instrument}</button>}
  </div>)}
  </details></div>}</section>;

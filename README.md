@@ -1,6 +1,6 @@
 # JamJar
 
-Music Layers and Combine share validated Demucs/SAM results. The resident SAM worker uses a fixed per-request MLX key and releases the model after 90 seconds of inactivity. Add Instrument keeps a request history and saves audio-conditioned previews as separate transformed mixes. Each live request requires upload and credit consent. See the [completion evidence and listening comparisons](docs/evidence/jamjar-completion.md).
+Review archived SAM candidates from Music Layers, audition them against the original on a shared timeline, and use a confirmed experimental split in Combine. Add Instrument offers text-only candidates alongside transformed full mixes. Creative Brief accepts typed batch counts and durations. Voice & Melody records or uploads original audio locally for use in Moodboard and Combine. See the [layer workflow milestone evidence](docs/evidence/jamjar-layer-workflow.md).
 
 Milestone 8 prepares layers locally when a reference is saved. In Combine, Play starts a shared audition and Unmask adds another layer at its current position. Layer timing provides independent offsets. Advanced alignment can repeat a chosen region to 15 seconds. See [listening results and controls](docs/evidence/milestone8.md).
 
@@ -18,7 +18,7 @@ Milestone 4 adds **Open Music Layers** on saved Moodboard cards. Separate with D
 
 JamJar is an AI-powered creative exploration and music pre-production web application. Start with a written vision, explore musical interpretations, collect favourite ideas, and develop a layered sketch with reusable creative lineage.
 
-**Current status:** Creative Brief, Discovery, Moodboard, Music Layers, Combine and transformed-mix generation are available locally. Voice and export remain future workflows.
+**Current status:** Creative Brief, Discovery, Moodboard, Music Layers, Combine, experimental Add Instrument and local voice notes are available. Export remains a future workflow.
 
 ## Run the local application
 

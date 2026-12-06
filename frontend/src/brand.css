@@ -37,3 +37,8 @@ select{
 .batch-actions button{padding:8px 12px;border-radius:8px;border:1px solid var(--jj-input-border);background:var(--jj-surface);color:var(--jj-plum)}
 .card-content :is(p,h3),.combine-source :is(p,h2){overflow-wrap:anywhere}
 @media(min-width:801px){.vibe-form textarea{min-height:155px;padding-block:15px}.vibe-form fieldset{padding-block:12px}}
+.generation-fields{display:flex;gap:12px 24px;flex-wrap:wrap;margin-top:10px}
+.generation-fields label{display:grid;gap:6px;color:var(--jj-ink-panel);font-size:13px}
+.generation-fields input{max-width:100%;width:150px;padding:8px 10px;border:1px solid var(--jj-panel-border);border-radius:8px;background:var(--jj-aubergine-deep);color:var(--jj-ink-panel)}
+.generation-limits{color:var(--jj-muted-panel);font-size:12px}
+.shared-audition{margin:16px 0;border-top:1px solid var(--jj-border);border-bottom:1px solid var(--jj-border);padding:10px 0}

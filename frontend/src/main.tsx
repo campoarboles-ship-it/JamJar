@@ -4,6 +4,7 @@ import {MusicLayers} from './MusicLayers';
 import {Combine} from './Combine';
 import {PreparationStatus,requestPreparation} from './preparation';
 import {AddInstrument} from './AddInstrument';
+import {VoiceNotes} from './VoiceNotes';
 
 type Sound = {
   id: string;
@@ -15,8 +16,10 @@ type Sound = {
   audio_url: string;
   provenance: string;
   fixture?: boolean;
+  lineage?: {operation?:string};
   origin?: 'mixed'|'generated'|'fixture'|'simulated'|'local';
   target_duration_seconds?: number;
+  duration_deviation_seconds?: number;
   prompt?: string;
 };
 
@@ -30,7 +33,7 @@ type SavedState = {
   count: number;
   durationSeconds?: number;
 };
-type Batch={id:string;prompt:string;count:number;status:string;reference_ids:string[];errors:string[];created_at?:string;references?:Sound[]};
+type Batch={id:string;prompt:string;count:number;duration?:number;status:string;reference_ids:string[];errors:string[];created_at?:string;references?:Sound[]};
 
 const stages = ['Creative Brief', 'Sound Discovery', 'Moodboard', 'Combine', 'Music Layers', 'Add Instrument', 'Voice & Melody', 'Export'];
 const symbols = ['✧', '◉', '▦', '⋈', '▷', '≋', '＋', '♩', '↗'];
@@ -58,8 +61,8 @@ function App() {
   const [time, setTime] = useState(0);
   const [page, setPage] = useState('Creative Brief');
   const [prompt, setPrompt] = useState(draft.prompt||'');
-  const [count, setCount] = useState(draft.count&&[2,5,10,20].includes(draft.count)?draft.count:2);
-  const [durationSeconds,setDurationSeconds]=useState(draft.durationSeconds&&[12,13,14,15].includes(draft.durationSeconds)?draft.durationSeconds:15);
+  const [count, setCount] = useState(String(draft.count??2));
+  const [durationSeconds,setDurationSeconds]=useState(String(draft.durationSeconds??15));
   const [submitted, setSubmitted] = useState<{ prompt: string; count: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(draft.savedIds||[]);
@@ -69,6 +72,9 @@ function App() {
   const [currentBatchId,setCurrentBatchId]=useState(draft.currentBatchId||'');
   const [showLibrary,setShowLibrary]=useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const requestedCount=Number(count),requestedDuration=Number(durationSeconds);
+  const validCount=Number.isInteger(requestedCount)&&requestedCount>=1&&requestedCount<=20;
+  const validDuration=/^\d+(?:\.\d{1,3})?$/.test(durationSeconds)&&requestedDuration>=1&&requestedDuration<=380;
 
   useEffect(() => {
     fetch('/api/sounds')
@@ -83,7 +89,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const state: SavedState = { savedIds, annotations, selectedIds, generatedIds:[], currentBatchId, prompt, count, durationSeconds };
+    const state: SavedState = { savedIds, annotations, selectedIds, generatedIds:[], currentBatchId, prompt, count:validCount?requestedCount:2, durationSeconds:validDuration?requestedDuration:15 };
     localStorage.setItem(STORAGE, JSON.stringify(state));
   }, [savedIds, annotations, selectedIds, currentBatchId, prompt, count,durationSeconds]);
 
@@ -144,10 +150,10 @@ function App() {
   const submitBrief = async (event: FormEvent) => {
     event.preventDefault();
     const cleanPrompt = prompt.trim();
-    if (!cleanPrompt) return;
+    if (!cleanPrompt||!validCount||!validDuration) return;
     if (demoMode) {
       setGenerationError('');
-      setSubmitted({ prompt: cleanPrompt, count });
+      setSubmitted({ prompt: cleanPrompt, count:requestedCount });
       setPage('Sound Discovery');
       window.scrollTo(0, 0);
       return;
@@ -157,14 +163,14 @@ function App() {
     const id=crypto.randomUUID();
     const key=id.replaceAll('-','');
     setCurrentBatchId(key);setShowLibrary(false);
-    setBatches(old=>[{id:key,prompt:cleanPrompt,count,status:'running',reference_ids:[],errors:[]},...old]);
+    setBatches(old=>[{id:key,prompt:cleanPrompt,count:requestedCount,duration:requestedDuration,status:'running',reference_ids:[],errors:[]},...old]);
     setPage('Sound Discovery');
     setGenerationError('');
     try {
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: cleanPrompt, count, duration: durationSeconds,batch_id:id }),
+        body: JSON.stringify({ prompt: cleanPrompt, count:requestedCount, duration:requestedDuration,batch_id:id }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Generation failed');
@@ -216,7 +222,7 @@ function App() {
       <div className="card-content">
         <span className="tag">{sound.tags}</span>
         <h3>{sound.title}</h3><small>Reference · {sound.id.slice(-6)}</small>
-        <p>{sound.description}</p>
+        <p>{sound.description}</p>{sound.duration_deviation_seconds!=null&&Math.abs(sound.duration_deviation_seconds)>.005&&<p>Requested {sound.target_duration_seconds} s. Stable Audio returned {Number(sound.duration.toFixed(3))} s.</p>}
         <div className="wave">{sound.peaks.map((peak, position) => <i key={position} className={active?.id === sound.id && position / sound.peaks.length < time / sound.duration ? 'heard' : ''} style={{ height: `${Math.max(5, peak * 65)}px` }} />)}</div>
         <div className="card-meta"><span>{active?.id === sound.id ? fmt(time) : '0:00'} <span className="dim">/ {fmt(sound.duration)}</span></span><span>{sound.origin==='mixed'?'WAV · Mixed locally':sound.origin==='simulated'?'WAV · Simulated':sound.fixture?'WAV · Local fixture':sound.origin==='generated'?'WAV · Stable Audio':'WAV · Local audio'}</span></div>
         <label className="annotation-label" htmlFor={`annotation-${moodboard ? 'mood-' : ''}${sound.id}`}>What do you like about this?</label>
@@ -227,7 +233,7 @@ function App() {
           <button className={`save-button ${savedIds.includes(sound.id) ? 'saved' : ''}`} onClick={() => savedIds.includes(sound.id) ? undefined : save(sound.id)}>{savedIds.includes(sound.id) ? '✓ Saved' : 'Save to Moodboard'}</button>
           {moodboard && <button className="remove-button" onClick={() => remove(sound.id)}>Remove</button>}
         </div>
-        <div className="provenance">{sound.provenance}</div>
+        <div className="provenance">{sound.provenance}{sound.lineage?.operation==='recording'&&<> · <a href={`/api/voice-notes/${sound.id}/original`}>Original recording</a></>}</div>
         {moodboard&&<PreparationStatus id={sound.id} annotation={annotations[sound.id]||''}/>}
       </div>
     </article>
@@ -242,8 +248,15 @@ function App() {
         <label htmlFor="vision">Your creative brief <span>A few words can open a whole world.</span></label>
         <textarea id="vision" placeholder="Describe the music you're imagining..." value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={2000} required rows={4} />
         <div className="mood-picker"><span>Need inspiration? Add a mood or texture.</span><div className="mood-chips">{moods.map(([label, value]) => <button type="button" key={label} onClick={() => { setPrompt(old=>old.toLowerCase().includes(value)?old:old.trim()?`${old.trim().replace(/[,;.]$/, '')}, ${value}`:value); setGenerationError(''); }}>{label}</button>)}</div></div>
-        <fieldset><legend>How many ideas would you like to explore?</legend><div className="count-options">{[5, 10, 20, 2].map((value) => <label key={value} className={count === value ? 'chosen' : ''}><input type="radio" name="count" checked={count === value} onChange={() => { setCount(value); setGenerationError(''); }} />{value === 2 ? '2 ideas · Small batch (uses credits)' : `${value} ideas`}</label>)}</div></fieldset>
-        <div className="explore-row"><p>{demoMode ? <>Demo mode · no generation or charges.<br />Explore the existing local references.</> : <>Stable Audio results arrive as each reference is ready.<br />Larger batches take longer and use more credits.</>}</p><button className="explore-button" type="submit" disabled={!prompt.trim() || loading || currentBatch?.status==="running" || needsBatchCheck}>{loading ? <><span className="spinner" />Creating sound references…</> : generationError&&!needsBatchCheck ? <>Start a new batch <span>↗</span></> : <>Explore sounds <span>↗</span></>}</button></div>
+        <fieldset><legend>How many ideas would you like to explore?</legend><div className="count-options">{[5, 10, 20, 2].map((value) => <label key={value} className={requestedCount === value ? 'chosen' : ''}><input type="radio" name="count" checked={requestedCount === value} onChange={() => { setCount(String(value)); setGenerationError(''); }} />{value === 2 ? '2 ideas · Small batch (uses credits)' : `${value} ideas`}</label>)}</div></fieldset>
+        <div className="generation-fields">
+          <label>Number of soundtracks <input type="number" min="1" max="20" step="1" required value={count} onChange={e=>setCount(e.target.value)}/></label>
+          <label>Duration per soundtrack (seconds) <input type="number" min="1" max="380" step=".001" required value={durationSeconds} onChange={e=>setDurationSeconds(e.target.value)}/></label>
+        </div>
+        <p className="generation-limits">Choose 1–20 soundtracks, each 1–380 seconds. Use up to three decimal places.{!demoMode&&validCount&&<> Maximum {requestedCount*8} credits.</>}</p>
+        {!validCount&&<p className="generation-error" role="status">Choose a whole number from 1 to 20 before submitting.</p>}
+        {!validDuration&&<p className="generation-error" role="status">Enter a duration from 1 to 380 seconds with up to three decimal places.</p>}
+        <div className="explore-row"><p>{demoMode ? <>Demo mode · no generation or charges.<br />Explore the existing local references.</> : <>Stable Audio results arrive as each reference is ready.<br />Larger batches take longer and use more credits.</>}</p><button className="explore-button" type="submit" disabled={!validCount||!validDuration||!prompt.trim() || loading || currentBatch?.status==="running" || needsBatchCheck}>{loading ? <><span className="spinner" />Creating sound references…</> : generationError&&!needsBatchCheck ? <>Start a new batch <span>↗</span></> : <>Explore sounds <span>↗</span></>}</button></div>
         {needsBatchCheck&&<div className="batch-actions"><button type="button" onClick={()=>void checkSubmittedBatch()}>Check submitted batch</button><button type="button" onClick={dismissUnconfirmedBatch}>Dismiss after checking provider history</button></div>}
         {generationError && <p className="generation-error" role="alert">{generationError}</p>}
       </form>
@@ -258,7 +271,7 @@ function App() {
         setShowLibrary(e.target.value==='library');
         if(e.target.value!=='library')setCurrentBatchId(e.target.value);
       }}><option value="">Choose a batch</option>{batches.map(batch=><option key={batch.id} value={batch.id}>{batch.prompt.length>72?batch.prompt.slice(0,71)+"…":batch.prompt} · {batch.count} ideas{batch.created_at?' · '+batchDate.format(new Date(batch.created_at)):''}</option>)}<option value="library">Existing library</option></select></label></div>}
-    {!demoMode&&!showLibrary&&currentBatch&&<div className="brief"><p>{currentBatch.prompt}</p><p role="status">{currentBatch.reference_ids.length} of {currentBatch.count} ready · {currentBatch.status}</p><details><summary>Batch details</summary><code>{currentBatch.id}</code></details></div>}
+    {!demoMode&&!showLibrary&&currentBatch&&<div className="brief"><p>{currentBatch.prompt}</p><p role="status">{currentBatch.reference_ids.length} of {currentBatch.count} ready · {currentBatch.status}{currentBatch.duration&&<> · {currentBatch.duration} s requested per soundtrack</>}</p><details><summary>Batch details</summary><code>{currentBatch.id}</code></details></div>}
     {needsBatchCheck&&!showLibrary&&<div className="batch-actions"><button type="button" onClick={()=>void checkSubmittedBatch()}>Check submitted batch</button><button type="button" onClick={dismissUnconfirmedBatch}>Dismiss after checking provider history</button></div>}
     {!showLibrary&&!demoMode&&currentBatch?.errors.map(message=><p key={message} className="status-panel" role="alert">{message}</p>)}
     {!showLibrary&&!demoMode&&generationError&&currentBatch?.status!=='running'&&<p className="status-panel" role="alert">{generationError}</p>}
@@ -266,9 +279,9 @@ function App() {
   );
 
   const moodboard = savedIds.length === 0 ? <div className="empty-state"><span className="spark">✧</span><h1>Your Moodboard is empty.</h1><p>Save sounds you love while exploring and they'll appear here.</p><button onClick={() => setPage('Sound Discovery')}>Return to Sound Discovery →</button></div> : <><div className="eyebrow">YOUR EVOLVING COLLECTION</div><h1>Your <em>Moodboard.</em></h1><p className="intro">A collection of sounds and the details you want to carry forward.</p><div className="moodboard-toolbar"><span>{savedIds.length} saved {savedIds.length === 1 ? 'reference' : 'references'}</span>{selectedIds.length > 0 && <span className="selection-status">{selectedIds.length} sounds selected <button onClick={() => setPage('Combine')}>Combine selected sounds →</button></span>}</div><div className="cards">{sounds.filter((sound) => savedIds.includes(sound.id)).map((sound, index) => renderCard(sound, true, index))}</div></>;
-  const placeholder = page==='Add Instrument' ? <AddInstrument<Sound> sources={sounds.filter(sound=>savedIds.includes(sound.id))} annotations={annotations} demoMode={demoMode} onSave={sound=>{setSounds(old=>[...old.filter(s=>s.id!==sound.id),sound]);save(sound.id)}}/> : page==='Combine' ? <Combine projectDuration={durationSeconds} key={selectedIds.slice().sort().join(',')} sources={sounds.filter(s=>selectedIds.includes(s.id)&&savedIds.includes(s.id))} annotations={annotations} onSave={(sound:Sound)=>{setSounds(old=>[...old.filter(s=>s.id!==sound.id),sound]);save(sound.id);setPage('Moodboard')}}/> : page==='Music Layers' ? layerSound ? <MusicLayers key={layerSound.id} sound={layerSound} annotation={annotations[layerSound.id]||''}/> : <div className="placeholder"><h1>Music Layers</h1><p>Open a saved reference from your Moodboard to explore its instruments.</p><button onClick={()=>setPage('Moodboard')}>Open Moodboard</button></div> : <div className="placeholder"><h1>{page}</h1><p>This part of your creative workspace is coming in a later milestone.</p><button onClick={()=>setPage('Moodboard')}>Return to Moodboard</button></div>;
+  const placeholder = page==='Voice & Melody' ? <VoiceNotes<Sound> onSave={sound=>{setSounds(old=>[...old,sound]);setSavedIds(ids=>[...ids,sound.id])}}/> : page==='Add Instrument' ? <AddInstrument<Sound> sources={sounds.filter(sound=>savedIds.includes(sound.id))} annotations={annotations} demoMode={demoMode} onSave={sound=>{setSounds(old=>[...old.filter(s=>s.id!==sound.id),sound]);save(sound.id)}}/> : page==='Combine' ? <Combine projectDuration={validDuration?requestedDuration:15} key={selectedIds.slice().sort().join(',')} sources={sounds.filter(s=>selectedIds.includes(s.id)&&savedIds.includes(s.id))} annotations={annotations} onSave={(sound:Sound)=>{setSounds(old=>[...old.filter(s=>s.id!==sound.id),sound]);save(sound.id);setPage('Moodboard')}}/> : page==='Music Layers' ? layerSound ? <MusicLayers key={layerSound.id} sound={layerSound} annotation={annotations[layerSound.id]||''}/> : <div className="placeholder"><h1>Music Layers</h1><p>Open a saved reference from your Moodboard to explore its instruments.</p><button onClick={()=>setPage('Moodboard')}>Open Moodboard</button></div> : <div className="placeholder"><h1>{page}</h1><p>This part of your creative workspace is coming in a later milestone.</p><button onClick={()=>setPage('Moodboard')}>Return to Moodboard</button></div>;
 
-  return <div className="app"><aside><a className="brand" href="#" onClick={() => setPage('Creative Brief')} aria-label="JamJar home"><img src="/brand/jamjar-logo-transparent.png" alt="JamJar — unseal your sound." /></a><div className="workspace"><span className="workspace-icon">J</span><div>My first exploration<small>Local workspace</small></div></div><p className="nav-label">YOUR CREATIVE PROCESS</p><nav>{stages.map((stage, index) => <button key={stage} className={page === stage ? 'selected' : ''} onClick={() => setPage(stage)} aria-current={page === stage ? 'page' : undefined}><span className="nav-icon">{symbols[index]}</span>{stage}{!['Creative Brief', 'Sound Discovery', 'Moodboard', 'Music Layers', 'Combine', 'Add Instrument'].includes(stage) && <span className="soon">Soon</span>}</button>)}</nav><div className="sidebar-bottom"><span className="dot" /> Local demo <small>Milestone 10 · Discover instruments</small></div></aside><div className="main"><header><div>Workspace <span>/</span> <strong>{page}</strong></div><span className="pill">✦ &nbsp; Preview edition</span></header><main>{page === 'Creative Brief' ? brief : page === 'Sound Discovery' ? discovery : page === 'Moodboard' ? moodboard : placeholder}</main><footer><span>JamJar · unseal your sound.</span><span>JAMJAR / EXPLORATION 001</span></footer></div><div className="transport"><div className="now"><span className="mini-art">♫</span><div><b>{active?.title || 'Your next idea is waiting'}</b><small>{active ? active.provenance : 'Choose a sound to start listening'}</small></div></div><button disabled={!active} className="transport-play" aria-label={playing ? 'Pause playback' : 'Resume playback'} onClick={() => active && toggle(active)}>{playing ? 'Ⅱ' : '▶'}</button><span className="clock">{fmt(time)}</span><input aria-label="Playback position" type="range" min="0" max={active?.duration || 15} step=".05" value={time} disabled={!active} onChange={(event) => { const value = +event.target.value; if (audio.current) audio.current.currentTime = value; setTime(value); }} /><span className="clock">{fmt(active?.duration || 0)}</span><span className="local-label">LOCAL AUDIO</span></div><audio ref={audio} onTimeUpdate={() => setTime(audio.current?.currentTime || 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />{error && <div className="toast-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}</div>;
+  return <div className="app"><aside><a className="brand" href="#" onClick={() => setPage('Creative Brief')} aria-label="JamJar home"><img src="/brand/jamjar-logo-transparent.png" alt="JamJar — unseal your sound." /></a><div className="workspace"><span className="workspace-icon">J</span><div>My first exploration<small>Local workspace</small></div></div><p className="nav-label">YOUR CREATIVE PROCESS</p><nav>{stages.map((stage, index) => <button key={stage} className={page === stage ? 'selected' : ''} onClick={() => setPage(stage)} aria-current={page === stage ? 'page' : undefined}><span className="nav-icon">{symbols[index]}</span>{stage}{!['Creative Brief', 'Sound Discovery', 'Moodboard', 'Music Layers', 'Combine', 'Add Instrument', 'Voice & Melody'].includes(stage) && <span className="soon">Soon</span>}</button>)}</nav><div className="sidebar-bottom"><span className="dot" /> Local demo <small>Milestone 10 · Discover instruments</small></div></aside><div className="main"><header><div>Workspace <span>/</span> <strong>{page}</strong></div><span className="pill">✦ &nbsp; Preview edition</span></header><main>{page === 'Creative Brief' ? brief : page === 'Sound Discovery' ? discovery : page === 'Moodboard' ? moodboard : placeholder}</main><footer><span>JamJar · unseal your sound.</span><span>JAMJAR / EXPLORATION 001</span></footer></div><div className="transport"><div className="now"><span className="mini-art">♫</span><div><b>{active?.title || 'Your next idea is waiting'}</b><small>{active ? active.provenance : 'Choose a sound to start listening'}</small></div></div><button disabled={!active} className="transport-play" aria-label={playing ? 'Pause playback' : 'Resume playback'} onClick={() => active && toggle(active)}>{playing ? 'Ⅱ' : '▶'}</button><span className="clock">{fmt(time)}</span><input aria-label="Playback position" type="range" min="0" max={active?.duration || 15} step=".05" value={time} disabled={!active} onChange={(event) => { const value = +event.target.value; if (audio.current) audio.current.currentTime = value; setTime(value); }} /><span className="clock">{fmt(active?.duration || 0)}</span><span className="local-label">LOCAL AUDIO</span></div><audio ref={audio} onTimeUpdate={() => setTime(audio.current?.currentTime || 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />{error && <div className="toast-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}</div>;
 }
 
 function fmt(value: number) { return `${Math.floor(value / 60)}:${Math.floor(value % 60).toString().padStart(2, '0')}`; }
