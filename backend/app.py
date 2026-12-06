@@ -11,6 +11,7 @@ from threading import Lock
 from time import perf_counter
 from datetime import datetime, timezone
 from backend.layers import LayerService,router,write_json
+from backend.batch_plan import active_plan
 from backend.storage import ROOT,DATA_DIR
 
 from fastapi import FastAPI, HTTPException
@@ -217,7 +218,7 @@ def generate(request: GenerateRequest):
     path=batch_path(batch_id)
     batch=dict(id=batch_id.hex,prompt=prompt,count=request.count,duration=request.duration,
                created_at=datetime.now(timezone.utc).isoformat(),
-               status='running',reference_ids=[],errors=[])
+               status='running',reference_ids=[],errors=[],plan=active_plan(prompt,request.count))
     with INDEX_LOCK:
         if path.exists():
             raise HTTPException(409,'This batch was already submitted. Open its recorded results.')
@@ -233,7 +234,8 @@ def generate(request: GenerateRequest):
         target = GENERATED_DIR / f"{sound_id}.wav"
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
         try:
-            report = generate_audio_file(prompt, request.duration, target)
+            provider_prompt=batch['plan']['provider_prompts'][index]
+            report = generate_audio_file(provider_prompt, request.duration, target)
         except (ExperimentError, OSError):
             # Keep provider details out of the browser and preserve any earlier success.
             return None, f"Reference {index + 1} could not be created."
@@ -245,7 +247,8 @@ def generate(request: GenerateRequest):
             "target_duration_seconds": request.duration,
             "batch_id": batch_id.hex,
             "batch_order": index,
-            "generation": {"duration_seconds": report.get("submission_to_completion_seconds"),
+            "generation": {"provider_prompt": provider_prompt, "plan_version": batch['plan']['version'],
+                           "duration_seconds": report.get("submission_to_completion_seconds"),
                            "audio_metadata": report.get("audio_metadata"),
                            "timings": {k:report.get(k) for k in ('provider_wait_observed_seconds','download_seconds',
                                                                  'wav_write_validation_seconds')},
@@ -295,3 +298,5 @@ from backend.add_instrument import router as add_instrument_router
 app.include_router(add_instrument_router(_row, _public_sound, register_combination, metadata, layer_service))
 from backend.voice import router as voice_router
 app.include_router(voice_router(_row,_public_sound,register_combination,metadata,layer_service))
+from backend.reference_export import router as reference_export_router
+app.include_router(reference_export_router(_row,layer_service))

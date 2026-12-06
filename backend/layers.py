@@ -274,7 +274,9 @@ class LayerService:
         return folder.name, data, False
 
     def quality(self, sound_id, path, run, data):
-        if 'quality' in data: return data['quality']
+        quality=data.get('quality')
+        if quality and (not quality['accepted'] or quality.get('signal_check_version')==2):
+            return quality
         folder = STORE/sound_id/run
         result = subprocess.run([str(ROOT/'experiments/sam_audio/.venv/bin/python'),
                                  str(ROOT/'backend/audio_quality.py'), str(path),

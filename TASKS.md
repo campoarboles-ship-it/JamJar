@@ -1,5 +1,17 @@
 # JamJar — proposed implementation milestones
 
+## Musical-fit milestone
+
+- [x] Compare the saved text-only candidate with a real conditioned voice result. Preserve both and keep the conditioned mix out of Music Layers.
+- [x] Re-render four archived recipes under the prior and current paths. Flag large tempo conflicts, broad SAM audio and competing drum choices, and offer a short one-pass comparison.
+- [x] Verify the coordinated prompt strategy with two approved calls per arm. Keep it opt-in until more listening establishes its musical benefit.
+- [x] Verify original WAV and multi-reference ZIP downloads, cached layer provenance and preserved combination exports.
+- [x] Review the brand refresh and cold-load colours in desktop and narrow Chrome.
+- [x] Reproduce the reported negligible SAM target, test one alternate prompt on the exact input, and retain the remainder as mixed audio. Validate the generic failure and positive split fixtures.
+- [ ] Listen to the real batch and voice comparisons to assess isolation, phrasing and musical coherence. Import the example ZIP into Ableton Live.
+
+See the [musical-fit evidence](docs/evidence/jamjar-musical-fit.md).
+
 ## One-click SAM layers, accompaniment audition and WAV export
 
 - [x] Add and reload all three exact SAM audio choices across two cached jazz tracks. Verify source overlap replacement, undo, rename, shared playback and Combine availability.

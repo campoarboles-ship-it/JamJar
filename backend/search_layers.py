@@ -122,6 +122,10 @@ def attach(api,service):
         with MODEL_LOCK:
             state,attempt,manifest=find_attempt(service,sound_id,run)
             path=files_for(service,sound_id,run,choice,state,attempt,manifest)
+            quality=manifest.get('quality') or attempt.get('quality') or {}
+            if choice=='target' and (quality.get('failure_code')=='empty_target'
+                                     or quality.get('reason')=='Negligible target energy'):
+                raise HTTPException(422,'The estimated target is too quiet to add as a layer.')
             checksum=digest(path)
             current=state['composition']
             selections=state.setdefault('search_selections',{})
@@ -158,8 +162,8 @@ def attach(api,service):
                        f'/api/references/{sound_id}/layers/{ref["run"]}/{ref["file"]}'),ref['file']) for ref in replaced}
                 replaced_ids=[l['id'] for ref in replaced for l in catalog['layers'] if
                               l['audio_url']==f'/api/references/{sound_id}/layers/{ref["run"]}/{ref["file"]}']
-                quality=manifest.get('quality') or attempt.get('quality') or {}
-                provenance=dict(kind='SAM search audio · may contain bleed',sam_run=run,candidate=choice,
+                kind='SAM remainder · mixed background audio' if choice=='residual' else 'SAM search audio · may contain bleed'
+                provenance=dict(kind=kind,sam_run=run,candidate=choice,
                                 original_decision=quality,source_sha256=manifest['source_sha256'],candidate_sha256=checksum,
                                 replaced_layer_ids=replaced_ids,replaced_names=list(names.values()),method='exact file, source replacement')
                 ref=dict(run=review_id,file=staged_file,name=name,automatic=True,manual_review=provenance)

@@ -1,0 +1,44 @@
+/* Shared density and visual hierarchy for the local workspace. */
+main {line-height:1.55}
+main :is(h1,h2,h3) {text-wrap:balance}
+main .intro {font-size:clamp(.96rem,1.1vw,1.12rem);max-width:64ch}
+:is(.combine-workspace,.layers-workspace) h1 {letter-spacing:-.045em;line-height:1.1}
+:is(.current-recipe,.combination-preview,.combine-source,.layer-row,.attempt-review,.ingredient-form,.export-entry,.export-batch) {box-shadow:0 5px 18px #501c3908}
+:is(.reference-card,.combine-source,.layer-row,.audition-track,.export-entry) {transition:border-color .16s ease,box-shadow .16s ease}
+:is(.reference-card,.combine-source,.layer-row,.audition-track,.export-entry):focus-within {border-color:var(--jj-input-border)}
+.reference-card .card-content {padding:clamp(14px,2vw,23px)}
+.reference-card .art {min-height:130px}
+.reference-card .annotation,.reference-actions button,.reference-actions label {font-size:.78rem}
+.reference-downloads {display:flex;gap:.65rem 1rem;flex-wrap:wrap;margin-block:.5rem}
+:is(.reference-downloads,.export-entry) a {font-weight:650;text-underline-offset:3px;text-decoration:underline}
+.instrument-source {display:grid;gap:12px;padding:16px;border-radius:12px;background:var(--jj-surface-tint);border:1px solid var(--jj-border)}
+.instrument-source label {font-weight:650;font-size:.92rem}
+.instrument-source select {width:100%;min-height:47px}
+.instrument-source audio {width:100%}
+.instrument-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr))}
+.instrument-grid .instrument-tile {display:flex;justify-content:flex-start;align-items:center;min-height:46px;padding:9px 11px;gap:8px;background:var(--jj-surface);font-weight:620;text-align:left}
+.instrument-grid .instrument-tile[aria-pressed=true] {box-shadow:inset 0 -2px 0 var(--jj-coral)}
+.instrument-tile span {flex:none}
+.candidate-header {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem}
+.candidate-header span {padding:.28rem .65rem;border-radius:99px;background:var(--jj-surface-tint);font-size:.8rem;color:var(--jj-plum)}
+.audition-timing-note {border-inline-start:2px solid var(--jj-terracotta);padding-inline-start:13px;margin-block:15px;color:var(--jj-muted)}
+.export-batch,.export-entry {border:1px solid var(--jj-border);border-radius:14px;background:var(--jj-surface);padding:clamp(14px,2vw,23px)}
+.export-batch {margin-block:22px;display:grid;gap:12px;justify-items:start}
+.export-batch h2,.export-entry h2 {font-size:1.12rem;margin:0}
+.export-batch p,.export-entry p {font-size:.84rem;color:var(--jj-muted);margin:3px 0}
+.export-primary {background:var(--jj-plum);color:var(--jj-ink-panel);font-weight:700;padding:10px 15px;border-radius:8px}
+.export-list {display:grid;gap:10px}
+.export-entry {display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.rhythm-advice {border-left:3px solid var(--jj-terracotta);background:var(--jj-surface-tint);border-radius:8px;padding:10px 14px}
+.layers-workspace .layer-row .wave {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35px;overflow:hidden}
+.layers-workspace .layer-row .wave i {min-width:0;width:auto}
+.search-fields label,.search-fields select {max-width:100%;min-width:0}
+@media(max-width:545px) {
+ .instrument-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .reference-actions button,.reference-actions label,.reference-downloads a {min-height:36px}
+ .reference-downloads a {display:inline-flex;align-items:center}
+ .export-entry {align-items:flex-start;flex-direction:column}
+}
+@media(prefers-reduced-motion:reduce) {
+ :is(.reference-card,.combine-source,.layer-row,.audition-track,.export-entry) {transition:none}
+}

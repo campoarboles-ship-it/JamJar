@@ -65,6 +65,7 @@ function App() {
   const [durationSeconds,setDurationSeconds]=useState(String(draft.durationSeconds??15));
   const [submitted, setSubmitted] = useState<{ prompt: string; count: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [includeExportLayers,setIncludeExportLayers]=useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(draft.savedIds||[]);
   const [annotations, setAnnotations] = useState<Record<string, string>>(draft.annotations||{});
   const [selectedIds, setSelectedIds] = useState<string[]>(draft.selectedIds||[]);
@@ -214,9 +215,7 @@ function App() {
   const renderCard = (sound: Sound, moodboard = false, index = 0) => (
     <article className={`card card-${index} reference-card`} key={sound.id}>
       <div className="art">
-        <span className="art-index">0{index + 1} / SOUND STUDY</span>
         <div className="orb" />
-        <span className="art-label">{String(index+1).padStart(2,'0')} / IDEA</span>
         <button className="play" aria-label={`${playing && active?.id === sound.id ? 'Pause' : 'Play'} ${sound.title}`} onClick={() => toggle(sound)}>{playing && active?.id === sound.id ? 'Ⅱ' : '▶'}</button>
       </div>
       <div className="card-content">
@@ -234,6 +233,10 @@ function App() {
           {moodboard && <button className="remove-button" onClick={() => remove(sound.id)}>Remove</button>}
         </div>
         <div className="provenance">{sound.provenance}{sound.lineage?.operation==='recording'&&<> · <a href={`/api/voice-notes/${sound.id}/original`}>Original recording</a></>}</div>
+        {moodboard&&!sound.lineage?.combination_id&&<div className="reference-downloads">
+          <a href={sound.audio_url} download={sound.title+'.wav'}>Download original WAV</a>
+          <a href={`/api/sounds/${sound.id}/export?include_layers=true`}>Download with layers</a>
+        </div>}
         {moodboard&&sound.lineage?.combination_id&&<div className="provenance"><a href={`/api/combinations/${sound.lineage.combination_id}/export`}>Download mix and aligned WAVs</a></div>}
         {moodboard&&<PreparationStatus id={sound.id} annotation={annotations[sound.id]||''}/>}
       </div>
@@ -280,14 +283,29 @@ function App() {
   );
 
   const moodboard = savedIds.length === 0 ? <div className="empty-state"><span className="spark">✧</span><h1>Your Moodboard is empty.</h1><p>Save sounds you love while exploring and they'll appear here.</p><button onClick={() => setPage('Sound Discovery')}>Return to Sound Discovery →</button></div> : <><div className="eyebrow">YOUR EVOLVING COLLECTION</div><h1>Your <em>Moodboard.</em></h1><p className="intro">A collection of sounds and the details you want to carry forward.</p><div className="moodboard-toolbar"><span>{savedIds.length} saved {savedIds.length === 1 ? 'reference' : 'references'}</span>{selectedIds.length > 0 && <span className="selection-status">{selectedIds.length} sounds selected <button onClick={() => setPage('Combine')}>Combine selected sounds →</button></span>}</div><div className="cards">{sounds.filter((sound) => savedIds.includes(sound.id)).map((sound, index) => renderCard(sound, true, index))}</div></>;
-  const exports=sounds.filter(sound=>savedIds.includes(sound.id)&&sound.lineage?.combination_id);
-  const exportPage=<section className="combine-workspace">
+  const exports=sounds.filter(sound=>savedIds.includes(sound.id));
+  const selectedExports=exports.filter(sound=>selectedIds.includes(sound.id));
+  const batchExports=selectedExports.length?selectedExports:exports;
+  const exportOptions=new URLSearchParams(batchExports.map(sound=>['ids',sound.id]));
+  if(includeExportLayers)exportOptions.set('include_layers','true');
+  const exportPage=<section className="combine-workspace export-workspace">
     <h1>Export</h1>
-    <p className="intro">Download a combination as a mix, aligned WAV tracks and a render manifest.</p>
-    {exports.map(sound=><article className="combination-preview" key={sound.id}>
-      <h2>{sound.title}</h2><a href={`/api/combinations/${sound.lineage!.combination_id}/export`}>Download mix and aligned WAVs</a>
-    </article>)}
-    {!exports.length&&<div className="combination-preview"><p>Save a combination to your Moodboard to see it here.</p><button onClick={()=>setPage('Moodboard')}>Open Moodboard</button></div>}
+    <p className="intro">Take your original recordings and combinations into your next session.</p>
+    {exports.length?<>
+      <section className="export-batch" aria-label="Batch download">
+        <div><h2>{selectedExports.length?'Selected references':'Saved Moodboard references'}</h2>
+          <p>{batchExports.length} {batchExports.length===1?'soundtrack':'soundtracks'} · separate folders and WAV manifests</p></div>
+        <label><input type="checkbox" checked={includeExportLayers} onChange={event=>setIncludeExportLayers(event.target.checked)}/> Include available Music Layers</label>
+        {batchExports.length<=30?<a className="export-primary" href={`/api/moodboard/export?${exportOptions}`}>Download Moodboard ZIP</a>:<p>Choose up to 30 references in Moodboard to export together.</p>}
+      </section>
+      <div className="export-list">{exports.map(sound=><article className="export-entry" key={sound.id}>
+        <div><h2>{sound.title}</h2><p>{sound.id.slice(-6)} · {Number(sound.duration.toFixed(2))} s · {sound.origin==='mixed'?'Combination':'Soundtrack'}</p></div>
+        {sound.lineage?.combination_id
+         ?<a href={`/api/combinations/${sound.lineage.combination_id}/export`}>Download mix and aligned WAVs</a>
+         :<div className="reference-downloads"><a href={sound.audio_url} download={sound.title+'.wav'}>Download original WAV</a>
+           <a href={`/api/sounds/${sound.id}/export?include_layers=true`}>Download with layers</a></div>}
+      </article>)}</div>
+    </>:<div className="combination-preview"><p>Save a soundtrack or combination to your Moodboard to see it here.</p><button onClick={()=>setPage('Moodboard')}>Open Moodboard</button></div>}
   </section>;
   const placeholder = page==='Voice & Melody' ? <VoiceNotes<Sound> onSave={sound=>{setSounds(old=>[...old,sound]);setSavedIds(ids=>[...ids,sound.id])}}/> : page==='Add Instrument' ? <AddInstrument sources={sounds.filter(sound=>savedIds.includes(sound.id))} annotations={annotations} demoMode={demoMode}/> : page==='Combine' ? <Combine projectDuration={validDuration?requestedDuration:15} key={selectedIds.slice().sort().join(',')} sources={sounds.filter(s=>selectedIds.includes(s.id)&&savedIds.includes(s.id))} annotations={annotations} onSave={(sound:Sound)=>{setSounds(old=>[...old.filter(s=>s.id!==sound.id),sound]);save(sound.id);setPage('Moodboard')}}/> : page==='Music Layers' ? layerSound ? <MusicLayers key={layerSound.id} sound={layerSound} annotation={annotations[layerSound.id]||''}/> : <div className="placeholder"><h1>Music Layers</h1><p>Open a saved reference from your Moodboard to explore its instruments.</p><button onClick={()=>setPage('Moodboard')}>Open Moodboard</button></div> : <div className="placeholder"><h1>{page}</h1><p>This part of your creative workspace is coming in a later milestone.</p><button onClick={()=>setPage('Moodboard')}>Return to Moodboard</button></div>;
 

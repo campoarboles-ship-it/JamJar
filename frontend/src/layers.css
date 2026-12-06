@@ -17,3 +17,4 @@
 .search-audio-row button{white-space:normal}
 .layer-name,.layer-warning{flex-basis:100%}
 .layer-warning{font-size:13px;color:var(--jj-muted)}
+.search-audio-type{font-size:.8rem;font-weight:500;color:var(--jj-muted)}

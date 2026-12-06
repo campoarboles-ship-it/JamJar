@@ -1,5 +1,7 @@
 # JamJar
 
+Download untouched WAVs or available layers from each saved reference, or group your Moodboard selection in a ZIP from Export. Combine flags large tempo differences and offers a short first pass for listening. Set `JAMJAR_COORDINATED_BATCH=1` when launching the backend to try shared musical guidance on multi-idea briefs. Add Instrument continues to offer separate text-only candidates. The bounded voice-conditioning test returned a full mix and did not pass independent-layer validation. [Musical-fit evidence](docs/evidence/jamjar-musical-fit.md)
+
 Open **Search details and audio** in Music Layers and use **Add to Music Layers** beside any playable SAM result. JamJar keeps the exact WAV, retires overlapping layers in the current arrangement and offers **Restore previous arrangement**. The layer also appears in Combine. Add Instrument creates separate text-only candidates, with shared playback, a manual offset, an optional first-onset alignment suggestion and a local audition render. Voice notes and soundtracks stay local during these requests. See the [audition and export milestone evidence](docs/evidence/jamjar-audition-export.md).
 
 Milestone 8 prepares layers locally when a reference is saved. In Combine, Play starts a shared audition and Unmask adds another layer at its current position. Layer timing provides independent offsets. Advanced alignment can repeat a chosen region to 15 seconds. See [listening results and controls](docs/evidence/milestone8.md).

@@ -98,6 +98,9 @@ def router(row,public,register,service=None):
                 if not layer or not layer['usable']: raise HTTPException(422,'Choose a usable layer and rebuild. A selected layer may have changed.')
                 run,filename=layer['audio_url'].split('/')[-2:]; path=STORE/choice.sound_id/run/filename
                 components.append(dict(sound_id=choice.sound_id,layer_id=choice.layer_id,name=layer['name'],path=str(path),source_path=str(ROOT/row(choice.sound_id)['path']),sha256=digest(path),residual=layer['residual'],silent=layer['silent'],duration=layer['duration'],delay_seconds=choice.delay_seconds,desync=choice.desync,annotation=request.annotations.get(choice.sound_id,''),parent_title=row(choice.sound_id)['title']))
+                review=layer.get('manual_review') or {}
+                if review.get('sam_run') or review.get('provider_request'):
+                    components[-1]['layer_provenance']={key:review[key] for key in ('candidate','sam_run','provider_request','kind') if key in review}
             recipe=request.model_dump()
             recipe['target_duration_seconds'] = resolve_target(request.target_duration_seconds,parents,request.timing_anchor,row,request.project_duration_seconds)
             for correction in request.keys.values():

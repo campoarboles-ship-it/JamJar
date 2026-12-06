@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {SharedAudition,type AuditionRender} from './SharedAudition';
 
-type Source={id:string;title:string};
+type Source={id:string;title:string;duration?:number;lineage?:{operation?:string}};
 type Preview={source_url:string;audio_url:string;duration:number;settings:{prompt:string;model:string;}};
 type Timing={duration:number;onset_seconds:number|null;last_activity_seconds:number|null};
 type Alignment={source:Timing;candidate:Timing;suggested_offset:number|null};
@@ -162,16 +162,17 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
  }
  return <section className="combine-workspace add-instrument">
   <h1>Add Instrument</h1>
-  <p className="intro">Create a separate accompaniment for a soundtrack or voice note. To isolate instruments already in a recording, use Find another instrument in Music Layers.</p>
+  <p className="intro">Choose a source, then explore a separate instrument part in sync with it.</p>
   {demoMode&&<p role="status">Instrument generation is available in the live workspace.</p>}
   {!previewId&&<form className="ingredient-form" onSubmit={submit}>
-   <label className="stacked-field">Source soundtrack<select value={source} onChange={e=>{
+   <div className="instrument-source"><label className="stacked-field">Source soundtrack<select value={source} onChange={e=>{
     selectionEdited.current=false;setSelected([]);setNames('');setOther(false);setSource(e.target.value);setConsent(false);
    }} disabled={demoMode||!!requestId||active}>
     <option value="">{sources.length?'Choose a Moodboard reference':'Save a soundtrack to Moodboard first'}</option>
-    {sources.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}
+    {sources.map(s=><option key={s.id} value={s.id}>{s.title} · {s.lineage?.operation==='recording'&&s.title!=='Voice note'?'Voice note':s.id.slice(-6)}{s.duration?` · ${s.duration.toFixed(1)} s`:''}</option>)}
    </select></label>
-   {savedSource&&!previewId&&<audio aria-label="Selected soundtrack preview" src={'/api/sounds/'+savedSource.id+'/audio'} controls preload="none" onPlay={stopOther}/>}
+   {savedSource&&!previewId&&<audio aria-label="Selected soundtrack preview" src={'/api/sounds/'+savedSource.id+'/audio'} controls preload="metadata" onPlay={stopOther}/>}
+   </div>
    <fieldset disabled={demoMode||!!requestId||active}>
     <legend>Instruments</legend>
     <div className="instrument-grid">{instruments.map(([icon,name])=><button key={name} type="button" className="instrument-tile" aria-pressed={selected.includes(name)} onClick={()=>{
@@ -180,7 +181,7 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
     <button type="button" className="instrument-tile" aria-pressed={other} onClick={()=>{selectionEdited.current=true;setOther(v=>!v);setConsent(false)}}><span aria-hidden="true">＋</span>Other</button></div>
     {other&&<label className="stacked-field">Other instruments, separated by commas<input value={names} maxLength={350} onChange={e=>{setNames(e.target.value);setConsent(false)}} placeholder="Muted horn, vibraphone"/></label>}
     <label className="stacked-field">Role (optional)<input value={role} maxLength={300} onChange={e=>{setRole(e.target.value);setConsent(false)}} placeholder="Soft accompaniment with space for the melody"/></label>
-    <p>One text-only Stable Audio request uses up to 8 credits. JamJar can send musical estimates from your source. The recording stays local.</p>
+    <p>Up to 8 credits for one candidate. Your source audio stays on this device.</p>
     <label className="upload-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I approve one text-only generation.</label>
    </fieldset>
    <button disabled={!savedSource||!requested.length||requested.length>8||!consent||!!requestId||demoMode||active}>Generate instrument candidate</button>
@@ -190,8 +191,8 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
   {(job?.detail||notice)&&<p className="status-panel" role="status">{job?.detail||notice}</p>}
   {requestId&&!checking&&!active&&<button type="button" className="secondary" onClick={clear}>Start another request</button>}
   {job?.kind==='independent_candidate'&&job.audio_url&&job.source_url&&(job.status==='ready'||job.status==='saved')&&<article className="combination-preview">
-   <h2>Experimental instrument candidate</h2>
-   <p>Listen to both parts together to judge the instrument, bleed, timing and fit.</p>
+   <div className="candidate-header"><h2>Experimental instrument candidate</h2><span>{job.status==='saved'?'Saved to Music Layers':'Ready to audition'}</span></div>
+   <p>Play both parts to judge fit and listen for bleed.</p>
    {job.candidate_check?.block&&<p role="status">{job.candidate_check.block}</p>}
    <p className="audition-source-name">{job.source_title} · {(job.instruments||[]).join(', ')}</p>
    <SharedAudition key={job.id} mixable={!job.candidate_check?.block} offset={offset} onOffset={updateOffset} render={renderAudition} tracks={[
@@ -199,7 +200,8 @@ export function AddInstrument({sources,annotations,demoMode}:{sources:Source[];a
     {id:'candidate',label:'Instrument candidate',audio_url:job.audio_url,duration:alignment?.candidate.duration||job.duration},
    ]}/>
    {alignment&&<div className="audition-timing-note">
-    <p>First sustained activity: source {formatOnset(alignment.source)} · candidate {formatOnset(alignment.candidate)}. Listen for how the phrases fit.</p>
+    <p>First sustained activity: source {formatOnset(alignment.source)} · candidate {formatOnset(alignment.candidate)}. Check that the phrases and ending fit.</p>
+    {alignment.source.last_activity_seconds!==null&&alignment.candidate.last_activity_seconds!==null&&Math.abs(alignment.source.last_activity_seconds-alignment.candidate.last_activity_seconds)>1&&<p>Last sustained activity: source {alignment.source.last_activity_seconds.toFixed(2)} s · candidate {alignment.candidate.last_activity_seconds.toFixed(2)} s.</p>}
     {alignment.suggested_offset!==null&&<button type="button" className="secondary" onClick={()=>updateOffset(alignment.suggested_offset!)}>
      Try onset offset {alignment.suggested_offset>0?'+':''}{alignment.suggested_offset.toFixed(2)} s
     </button>}
